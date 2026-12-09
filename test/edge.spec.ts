@@ -26,6 +26,14 @@ describe('edge cases', () => {
     expect(NotationGlob.isValidNote('x')).toBe(true);
     expect(NotationGlob.isValidNote('*')).toBe(true);
     expect(NotationGlob.isValidNote('[0]')).toBe(true);
+    // a quoted key of any length, spaces and line breaks included
+    expect(NotationGlob.isValidNote("['a b']")).toBe(true);
+    expect(NotationGlob.isValidNote('["a b"]')).toBe(true);
+    expect(NotationGlob.isValidNote('["a\nb"]')).toBe(true);
+    // with no letter in it, the note is decided by the bracket pattern alone
+    expect(NotationGlob.isValidNote("['1 2']")).toBe(true);
+    expect(NotationGlob.isValidNote('["1 2"]')).toBe(true);
+    expect(NotationGlob.isValidNote('[12]')).toBe(true);
     expect(NotationGlob.isValidNote('')).toBe(false);
     expect(NotationGlob.isValidNote(123 as unknown as string)).toBe(false);
   });
