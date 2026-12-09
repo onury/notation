@@ -13,5 +13,5 @@
     "!src/types.ts",
     "!src/core/I*.ts"
   ],
-  "thresholds": { "high": 90, "low": 70, "break": 80 }
+  "thresholds": { "high": 90, "low": 70, "break": 85 }
 }
