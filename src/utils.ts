@@ -15,7 +15,7 @@ const symValueOf =
 const VAR = /^[a-z$_][a-z$_\d]*$/i;
 const ARRAY_NOTE = /^\[(\d+)\]$/;
 const ARRAY_GLOB_NOTE = /^\[(\d+|\*)\]$/;
-const OBJECT_BRACKETS = /^\[(?:'(.*)'|"(.*)"|`(.*)`)\]$/;
+const OBJECT_BRACKETS = /^\[(?:'([\s\S]*)'|"([\s\S]*)"|`([\s\S]*)`)\]$/;
 const WILDCARD = /^(\[\*\]|\*)$/;
 // matches `*` and `[*]` if outside of quotes.
 const WILDCARDS = /(\*|\[\*\])(?=(?:[^"]|"[^"]*")*$)(?=(?:[^']|'[^']*')*$)/;
@@ -76,7 +76,8 @@ export const utils = {
 
     // check for objects
     if (!isArr && typeof keyOrIndex === 'string') {
-      return Boolean(keyOrIndex) && objProto.hasOwnProperty.call(collection, keyOrIndex);
+      // an empty string is a key like any other
+      return objProto.hasOwnProperty.call(collection, keyOrIndex);
     }
 
     // check for arrays
@@ -202,10 +203,12 @@ export const utils = {
     glob.replace(NON_NEG_WILDCARD_TRAIL, '$1'),
 
   // gives an object key as a note: as is when it is a valid identifier,
-  // otherwise in bracket notation, e.g. `prop/1` » `['prop/1']`.
+  // otherwise in bracket notation, e.g. `prop/1` » `['prop/1']`. a key with
+  // an apostrophe takes double quotes, unless it holds `"]` (the closing pair
+  // of double quotes), e.g. `it's` » `["it's"]`, `x'"]y` » `['x'"]y']`.
   quoteNote: (key: string): string => {
     if (VAR.test(key)) return key;
-    return key.includes("'") ? `["${key}"]` : `['${key}']`;
+    return key.includes("'") && !key.includes('"]') ? `["${key}"]` : `['${key}']`;
   },
 
   normalizeNote: (note: string): string | number => {
@@ -217,7 +220,8 @@ export const utils = {
 
     // check object bracket notation e.g. `["a-b"]`
     m = note.match(OBJECT_BRACKETS);
-    if (m) return m[1] || m[2] || m[3];
+    // an empty key (`['']`) is captured as an empty string, which is falsy
+    if (m) return m[1] ?? m[2] ?? m[3];
 
     throw new NotationError(`Invalid note: '${note}'`);
   },

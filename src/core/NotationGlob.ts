@@ -11,17 +11,23 @@ import { NotationError } from './NotationError.js';
 // http://en.wikipedia.org/wiki/Wildcard_character#Computing
 
 // created test @ https://regex101.com/r/U08luj/2
-// quoted keys are matched lazily, so `['a']['b']` splits into two notes.
-const reMATCHER = /(\[(\d+|\*|".*?"|'.*?')\]|[a-z$_][a-z$_\d]*|\*)/gi; // ! negation should be removed first
+// a quoted key ends at the first closing quote and bracket that is followed
+// by the end, a dot or a bracket, so `['a']['b']` splits into two notes while
+// `['a']b']` stays one. `[\s\S]` lets a key hold a line break.
+// ! negation should be removed first
+const reMATCHER =
+  /(\[(\d+|\*|"[\s\S]*?"(?=\](?:$|[.[]))|'[\s\S]*?'(?=\](?:$|[.[])))\]|[a-z$_][a-z$_\d]*|\*)/gi;
 // what a `*` matches in a regexp: a key in JS variable syntax or in
 // quoted bracket notation (`['prop/1']`). quotes are escaped (\x22, \x27)
 // so the quote-aware lookaheads in toRegExp() are not thrown off.
-const sreKEY_BRACKET = '\\[(?:\\x27.*?\\x27|\\x22.*?\\x22)\\]';
+// it never runs past its own closing quote and bracket, so it matches one note.
+const sreKEY_BRACKET =
+  '\\[(?:\\x27(?:(?!\\x27\\])[\\s\\S])*\\x27|\\x22(?:(?!\\x22\\])[\\s\\S])*\\x22)\\]';
 const sreJsVAR = '[a-z$_][a-z$_\\d]*';
 const reJsVAR = /[a-z$_][a-z$_\d]*/i;
 // array index or wildcard, or object bracket notation
-const sreBRACKET = '\\[(\\d+|\\*|".*"|\'.*\')\\]';
-const reBRACKET = /\[(\d+|\*|".*"|'.*')\]/;
+const sreBRACKET = '\\[(\\d+|\\*|"[\\s\\S]*"|\'[\\s\\S]*\')\\]';
+const reBRACKET = /\[(\d+|\*|"[\s\S]*"|'[\s\S]*')\]/;
 // created test @ https://regex101.com/r/mC8unE/3
 // /^!?(\*|[a-z$_][a-z$_\d]*|\[(\d+|".*"|'.*'|`.*`|\*)\])(\[(\d+|".*"|'.*'|`.*`|\*)\]|\.[a-z$_][a-z$_\d]*|\.\*)*$/i
 const reVALIDATOR = new RegExp(

@@ -146,9 +146,29 @@ describe('utils', () => {
     expect(utils.quoteNote('prop/1')).toEqual("['prop/1']");
     expect(utils.quoteNote('1')).toEqual("['1']");
     expect(utils.quoteNote("it's")).toEqual('["it\'s"]');
+    // the quote whose closing pair is not in the key
+    expect(utils.quoteNote('x\'"]y')).toEqual("['x'\"]y']");
+    expect(utils.quoteNote("a']b")).toEqual('["a\']b"]');
+    expect(utils.quoteNote('a"]b')).toEqual("['a\"]b']");
+    expect(utils.quoteNote('')).toEqual("['']");
+  });
+
+  test('.hasOwn() » an empty-string key on an object', () => {
+    expect(utils.hasOwn({ '': 1 }, '')).toEqual(true);
+    expect(utils.hasOwn({ a: 1 }, '')).toEqual(false);
+    // an array index counts by range, a hole included
+    expect(utils.hasOwn(new Array(2), 0)).toEqual(true);
+    // an object asked for an array index has none
+    expect(utils.hasOwn({ 1: 'a' }, 1)).toEqual(false);
   });
 
   test('.normalizeNote()', () => {
+    expect(utils.normalizeNote("['']")).toEqual('');
+    expect(utils.normalizeNote('[`a b`]')).toEqual('a b');
+    // the whole note is one bracket, nothing before or after it
+    expect(() => utils.normalizeNote("['a']x")).toThrow();
+    expect(() => utils.normalizeNote("x['a']")).toThrow();
+    expect(utils.normalizeNote('["a\nb"]')).toEqual('a\nb');
     expect(utils.normalizeNote('a')).toEqual('a');
     expect(() => utils.normalizeNote('a.b')).toThrow();
     expect(() => utils.normalizeNote('[a.b]')).toThrow();

@@ -108,6 +108,13 @@ describe('Notation', () => {
     expect(split("['a/b']['c/d']")).toEqual(["['a/b']", "['c/d']"]);
     expect(split('["a/b"].x["c/d"]')).toEqual(['["a/b"]', 'x', '["c/d"]']);
     expect(split("['it's']")).toEqual(["['it's']"]);
+    // a quote followed by a bracket inside a key does not end the note
+    expect(split('["a"]b"]')).toEqual(['["a"]b"]']);
+    expect(split("['a']b'].c")).toEqual(["['a']b']", 'c']);
+    expect(split('["x\'"]y"][0]')).toEqual(['["x\'"]y"]', '[0]']);
+    expect(split("['']")).toEqual(["['']"]);
+    expect(split('["a b"].c')).toEqual(['["a b"]', 'c']);
+    expect(split("['a\nb'].c")).toEqual(["['a\nb']", 'c']);
     expect(() => split('')).toThrow();
     expect(() => split('.')).toThrow();
     expect(() => split(' . ')).toThrow();

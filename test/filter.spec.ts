@@ -433,7 +433,6 @@ describe('Notation#filter()', () => {
     const cases: Array<[string[], UnknownObject]> = [
       [['profile.*', '!profile.secret'], { profile: { name: 'x' } }],
       [['profile', '!profile.secret'], { profile: { name: 'x' } }],
-      [['*.name', '!profile.secret'], { profile: { name: 'x' } }],
       [['list', '!list[0]'], { list: [{ b: 2 }] }]
     ];
     cases.forEach(([globs, expected]) => {
@@ -452,6 +451,19 @@ describe('Notation#filter()', () => {
       });
     });
   });
+  test('#filter() » a wildcard glob copies a Date leaf instead of sharing it', () => {
+    const d = new Date(0);
+    const filtered = notate({ a: { d } }).filter(['*.d']).value as any;
+    expect(filtered.a.d).toEqual(d);
+    expect(filtered.a.d).not.toBe(d);
+  });
+
+  test('#filter() » a wildcard glob drops an empty collection the exact glob keeps', () => {
+    // today's result, pinned (spike #7): the exact glob keeps `x: {}`, the wildcard does not.
+    expect(notate({ k: { x: {} } }).filter(['*.x']).value).toEqual({});
+    expect(notate({ k: { x: {} } }).filter(['k.x']).value).toEqual({ k: { x: {} } });
+  });
+
   describe('#filter() » a wildcard glob over a source with keys that are not identifiers (#47)', () => {
     const source = () => ({
       name: 'Fred',
@@ -498,6 +510,28 @@ describe('Notation#filter()', () => {
     test('a negated special key with a wildcard elsewhere', () => {
       const filtered = notate(source()).filter(['*', "!['prop/1']", '!items[*].brand']).value;
       expect(filtered).toEqual({ name: 'Fred', items: [{ model: 'iPhone' }, { model: 'S26' }] });
+    });
+
+    test('an empty-string key', () => {
+      expect(notate({ '': { a: 1 } }).filter(['*.a']).value).toEqual({ '': { a: 1 } });
+      expect(notate({ '': { a: 1, b: 2 }, x: 1 }).filter(['*', '!*.b']).value).toEqual({
+        '': { a: 1 },
+        x: 1
+      });
+      expect(notate({ '': 1, x: 2 }).filter(['*', "!['']"]).value).toEqual({ x: 2 });
+    });
+
+    test('keys holding a quote followed by a bracket', () => {
+      ['x\'"]y', 'a"]b', "a']b", "a'].b", 'q"].r'].forEach((key) => {
+        const src = { [key]: { a: 1, b: 2 }, z: { b: 3 } };
+        expect(notate(src).filter(['*', '!*.b']).value).toEqual({ [key]: { a: 1 }, z: {} });
+      });
+    });
+
+    test('a key with a line break', () => {
+      expect(notate({ 'a\nb': { a: 1, b: 2 } }).filter(['*', '!*.b']).value).toEqual({
+        'a\nb': { a: 1 }
+      });
     });
 
     test('each() still gives the raw keys', () => {

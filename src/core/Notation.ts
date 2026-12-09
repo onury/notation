@@ -18,18 +18,21 @@ const ERR = {
 };
 
 // created test @ https://regex101.com/r/vLE16M/2
-// quoted keys are matched lazily, so `['a']['b']` splits into two notes.
-const reMATCHER = /(\[(\d+|".*?"|'.*?'|`.*?`)\]|[a-z$_][a-z$_\d]*)/gi;
+// a quoted key ends at the first closing quote and bracket that is followed
+// by the end, a dot or a bracket, so `['a']['b']` splits into two notes while
+// `['a']b']` stays one. `[\s\S]` lets a key hold a line break.
+const reMATCHER =
+  /(\[(\d+|"[\s\S]*?"(?=\](?:$|[.[]))|'[\s\S]*?'(?=\](?:$|[.[])))\]|[a-z$_][a-z$_\d]*)/gi;
 // created test @ https://regex101.com/r/fL3PJt/1/
 // /^([a-z$_][a-z$_\d]*|\[(\d+|".*"|'.*'|`.*`)\])(\[(\d+|".*"|'.*'|`.*`)\]|(\.[a-z$_][a-z$_\d]*))*$/i
 const reVALIDATOR = new RegExp(
   '^(' +
     '[a-z$_][a-z$_\\d]*' + // JS variable syntax
     '|' + // OR
-    '\\[(\\d+|".*"|\'.*\')\\]' + // array index or object bracket notation
+    '\\[(\\d+|"[\\s\\S]*"|\'[\\s\\S]*\')\\]' + // array index or object bracket notation
     ')' + // exactly once
     '(' +
-    '\\[(\\d+|".*"|\'.*\')\\]' + // followed by same
+    '\\[(\\d+|"[\\s\\S]*"|\'[\\s\\S]*\')\\]' + // followed by same
     '|' + // OR
     '\\.[a-z$_][a-z$_\\d]*' + // dot, then JS variable syntax
     ')*' + // (both) may repeat any number of times

@@ -25,7 +25,8 @@ describe('NotationGlob', () => {
 
   const reVAR = '[a-z$_][a-z$_\\d]*';
   // a `*` also matches a key in quoted bracket notation, e.g. `['prop/1']`
-  const reBRACKETKEY = '\\[(?:\\x27.*?\\x27|\\x22.*?\\x22)\\]';
+  const reBRACKETKEY =
+    '\\[(?:\\x27(?:(?!\\x27\\])[\\s\\S])*\\x27|\\x22(?:(?!\\x22\\])[\\s\\S])*\\x22)\\]';
   const reKEY = `(?:${reVAR}|${reBRACKETKEY})`;
   const reDOTKEY = `(?:\\.${reVAR}|${reBRACKETKEY})`;
   const reARRINDEX = '\\[\\d+\\]';
@@ -118,17 +119,28 @@ describe('NotationGlob', () => {
     expect(toRegExp("*['a*b']").source).toEqual('^' + reKEY + "\\['a\\*b'\\]" + reREST);
   });
 
-  test('#test() » a wildcard matches a key in bracket notation', () => {
-    expect(create('*').test("['prop/1']")).toEqual(true);
-    expect(create('*.y').test("['prop/1'].y")).toEqual(true);
-    expect(create('*.y').test('["it\'s"].y')).toEqual(true);
-    expect(create('x.*').test("x['a-b']")).toEqual(true);
-    expect(create('x.*').test("x['a-b'].z")).toEqual(true);
-    expect(create('x[*].*').test("x[0]['a b']")).toEqual(true);
+  test('#regexp » a wildcard matches a key in bracket notation, one note only', () => {
+    const re = (glob: string) => create(glob).regexp;
+    expect(re('*').test("['prop/1']")).toEqual(true);
+    expect(re('*.y').test("['prop/1'].y")).toEqual(true);
+    expect(re('*.y').test('["it\'s"].y')).toEqual(true);
+    expect(re('*.y').test("['a\nb'].y")).toEqual(true);
+    expect(re('x.*').test("x['a-b']")).toEqual(true);
+    expect(re('x.*').test("x['a-b'].z")).toEqual(true);
+    expect(re('x[*].*').test("x[0]['a b']")).toEqual(true);
     // still no match where the glob does not reach
-    expect(create('*.y').test("['prop/1'].z")).toEqual(false);
-    expect(create('x.*').test("y['a-b']")).toEqual(false);
-    expect(create('*').test('[0]')).toEqual(false);
+    expect(re('*.y').test("['prop/1'].z")).toEqual(false);
+    expect(re('x.*').test("y['a-b']")).toEqual(false);
+    expect(re('*').test('[0]')).toEqual(false);
+    // a bracketed key never spans several notes
+    expect(re('*.y').test("['a'].x['b'].y")).toEqual(false);
+    expect(re('*[0]').test("['a'].x['b'][0]")).toEqual(false);
+    expect(re('*.y').test('["a"].x["b"].y')).toEqual(false);
+  });
+
+  test('#test() » follows the notes, not the characters', () => {
+    expect(create('*.y').test("['a'].x['b'].y")).toEqual(false);
+    expect(create('*.y').test("['a/b'].y")).toEqual(true);
   });
 
   test('._inspect()', () => {
@@ -150,6 +162,9 @@ describe('NotationGlob', () => {
     expect(() => split('.x')).toThrow();
     expect(() => split('[x]')).toThrow();
     expect(split('x')).toEqual(['x']);
+    expect(split('!["a b"].*')).toEqual(['["a b"]', '*']);
+    expect(split("['a b'][*]")).toEqual(["['a b']", '[*]']);
+    expect(split('[10].x')).toEqual(['[10]', 'x']);
     expect(split('*')).toEqual(['*']);
     expect(split('[*]')).toEqual(['[*]']);
     expect(split('["[*]"]')).toEqual(['["[*]"]']);
