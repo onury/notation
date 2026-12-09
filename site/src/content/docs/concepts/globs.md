@@ -124,8 +124,10 @@ NotationGlob.create('x.*').intersect('!*.y', true);  // » "!x.y"  (restrictive)
 NotationGlob.isValid('!a.*');   // » true
 NotationGlob.hasMagic('a.b');   // » false (no wildcard or negation)
 NotationGlob.hasMagic('!a.b');  // » true
-NotationGlob.toRegExp('a.*');   // » /^a\.[a-z$_][a-z$_\d]*(?:[[.].+|$)/i
+NotationGlob.toRegExp('a.*');   // » /^a(?:\.[a-z$_][a-z$_\d]*|\[(?:\x27(?:(?!\x27\])[\s\S])*\x27|\x22(?:(?!\x22\])[\s\S])*\x22)\])(?:[\[\.].+|$)/i
 ```
+
+A `*` in the regexp matches a key in JS variable syntax (`a.name`) or in bracket notation (`a['zip-code']`), one note at a time.
 
 Putting globs to work on data is covered in
 [Filtering Data](/notation/concepts/filtering/), and the rules that keep glob

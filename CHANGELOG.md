@@ -2,12 +2,22 @@
 
 All notable changes to this project will be documented in this file. The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/) and this project adheres to [Semantic Versioning](http://semver.org).
 
+## 3.0.4 (2026-12-10)
+
+### Fixed
+- `filter()` handles two more kinds of keys that 3.0.3 got wrong under a wildcard glob, and a negated glob now reaches into them:
+  - An empty-string key (`''`) is kept as is. 3.0.3 turned `{ '': { a: 1 } }` filtered by `*.a` into `{ undefined: { a: 1 } }`, and `!*.b` never removed `b` from under it.
+  - A key holding a quote followed by a bracket (e.g. `x'"]y` or `a"]b`) stays whole. 3.0.3 cut it short, so `!*.b` kept `b` under it.
+  - A key holding a line break works like any other; it threw `Invalid glob notation` as #47 did.
+- A notation or glob with such a key in bracket notation (e.g. `["a"]b"]`) is one note again in `get()`, `split()` and the rest; 3.0.3 split it at the first quote and bracket.
+- `NotationGlob.toRegExp()` and the `regexp` getter: the bracketed key a `*` matches no longer runs across notes, so `*.y` no longer matches `['a'].x['b'].y`.
+
 ## 3.0.3 (2026-12-09)
 
 ### Fixed
 - `filter()` no longer throws `Invalid glob notation` when a glob has a wildcard (e.g. `items[*].brand` or `*.y`) and the source has a key that is not a valid identifier (e.g. `'prop/1'`, `'a-b'`, `'1'`). Such keys are now kept, and wildcards reach into them. Reported in [#47](https://github.com/onury/notation/issues/47).
 - `Notation.split()` and `NotationGlob.split()` now split side-by-side quoted keys (`['a/b']['c/d']`) into separate notes instead of one.
-- A glob wildcard (`*`) now matches a key in bracket notation in `NotationGlob#test()`, e.g. `*.y` matches `['prop/1'].y`.
+- A glob wildcard (`*`) in the regexp from `NotationGlob.toRegExp()` and the `regexp` getter now matches a key in bracket notation, e.g. the one for `*.y` matches `['prop/1'].y`. `NotationGlob#test()` already did, and through the split fix above it no longer matches `*.y` against `['a'].x['b'].y`.
 
 ## 3.0.2 (2026-11-14)
 
