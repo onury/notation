@@ -110,6 +110,12 @@ describe('NotationGlob', () => {
     expect(toRegExp('!x.*["x.*"][1]').source).toEqual(
       '^x' + reDOTKEY + '\\["x\\.\\*"\\]\\[1\\]' + reREST
     );
+    // a star inside quotes, either kind, is a plain character
+    expect(toRegExp("!x.*['x.*'][1]").source).toEqual(
+      '^x' + reDOTKEY + "\\['x\\.\\*'\\]\\[1\\]" + reREST
+    );
+    expect(toRegExp('*["a*b"]').source).toEqual('^' + reKEY + '\\["a\\*b"\\]' + reREST);
+    expect(toRegExp("*['a*b']").source).toEqual('^' + reKEY + "\\['a\\*b'\\]" + reREST);
   });
 
   test('#test() » a wildcard matches a key in bracket notation', () => {
