@@ -24,6 +24,10 @@ describe('NotationGlob', () => {
   const _intersect = (NotationGlob as UnknownObject)._intersect;
 
   const reVAR = '[a-z$_][a-z$_\\d]*';
+  // a `*` also matches a key in quoted bracket notation, e.g. `['prop/1']`
+  const reBRACKETKEY = '\\[(?:\\x27.*?\\x27|\\x22.*?\\x22)\\]';
+  const reKEY = `(?:${reVAR}|${reBRACKETKEY})`;
+  const reDOTKEY = `(?:\\.${reVAR}|${reBRACKETKEY})`;
   const reARRINDEX = '\\[\\d+\\]';
   const reREST = '(?:[\\[\\.].+|$)';
 
@@ -99,13 +103,26 @@ describe('NotationGlob', () => {
     expect(() => toRegExp().source).toThrow();
     expect(() => toRegExp('').source).toThrow();
     expect(() => toRegExp('*.').source).toThrow();
-    expect(toRegExp('*').source).toEqual('^' + reVAR + reREST);
+    expect(toRegExp('*').source).toEqual('^' + reKEY + reREST);
     expect(toRegExp('[*]').source).toEqual('^' + reARRINDEX + reREST);
     expect(toRegExp('["*"]').source).toEqual('^\\["\\*"\\]' + reREST);
-    expect(toRegExp('x.*').source).toEqual('^x\\.' + reVAR + reREST);
+    expect(toRegExp('x.*').source).toEqual('^x' + reDOTKEY + reREST);
     expect(toRegExp('!x.*["x.*"][1]').source).toEqual(
-      '^x\\.' + reVAR + '\\["x\\.\\*"\\]\\[1\\]' + reREST
+      '^x' + reDOTKEY + '\\["x\\.\\*"\\]\\[1\\]' + reREST
     );
+  });
+
+  test('#test() » a wildcard matches a key in bracket notation', () => {
+    expect(create('*').test("['prop/1']")).toEqual(true);
+    expect(create('*.y').test("['prop/1'].y")).toEqual(true);
+    expect(create('*.y').test('["it\'s"].y')).toEqual(true);
+    expect(create('x.*').test("x['a-b']")).toEqual(true);
+    expect(create('x.*').test("x['a-b'].z")).toEqual(true);
+    expect(create('x[*].*').test("x[0]['a b']")).toEqual(true);
+    // still no match where the glob does not reach
+    expect(create('*.y').test("['prop/1'].z")).toEqual(false);
+    expect(create('x.*').test("y['a-b']")).toEqual(false);
+    expect(create('*').test('[0]')).toEqual(false);
   });
 
   test('._inspect()', () => {
@@ -317,7 +334,7 @@ describe('NotationGlob', () => {
     expect(g1.glob).toEqual('!*.x[1].*');
     expect(g1.absGlob).toEqual('*.x[1].*');
     expect(g1.isNegated).toEqual(true);
-    expect(g1.regexp.source).toEqual('^' + reVAR + '\\.x\\[1\\]\\.' + reVAR + reREST);
+    expect(g1.regexp.source).toEqual('^' + reKEY + '\\.x\\[1\\]' + reDOTKEY + reREST);
     expect(g1.regexp.flags).toEqual('i');
     expect(g1.notes).toEqual(['*', 'x', '[1]', '*']);
     expect(g1.test('y')).toEqual(false);

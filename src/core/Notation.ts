@@ -18,7 +18,8 @@ const ERR = {
 };
 
 // created test @ https://regex101.com/r/vLE16M/2
-const reMATCHER = /(\[(\d+|".*"|'.*'|`.*`)\]|[a-z$_][a-z$_\d]*)/gi;
+// quoted keys are matched lazily, so `['a']['b']` splits into two notes.
+const reMATCHER = /(\[(\d+|".*?"|'.*?'|`.*?`)\]|[a-z$_][a-z$_\d]*)/gi;
 // created test @ https://regex101.com/r/fL3PJt/1/
 // /^([a-z$_][a-z$_\d]*|\[(\d+|".*"|'.*'|`.*`)\])(\[(\d+|".*"|'.*'|`.*`)\]|(\.[a-z$_][a-z$_\d]*))*$/i
 const reVALIDATOR = new RegExp(
@@ -908,7 +909,11 @@ export class Notation<
             }
           });
         },
-        reverseIterateIfArray
+        reverseIterateIfArray,
+        false,
+        null,
+        null,
+        true // keys that are not identifiers come as `['key']`, so the globs can parse them
       );
     });
 
@@ -1414,6 +1419,9 @@ export class Notation<
  *  `a.b`.
  *  @param [parentNotation] - Storage for parent (previous) notation.
  *  @param [topSource] - Storage for initial/main collection.
+ *  @param [quoteKeys=false] - Indicates whether an object key that is not
+ *  a valid identifier (e.g. `prop/1`) is given in bracket notation
+ *  (`['prop/1']`), so the notation passed to the callback is a valid one.
  */
 function _each<O extends UnknownObject, A = unknown>(
   collection: O | A[],
@@ -1421,14 +1429,20 @@ function _each<O extends UnknownObject, A = unknown>(
   reverseIfArray: boolean = false,
   byLevel: boolean = false,
   parentNotation: string | undefined | null = null,
-  topSource: O | A[] | undefined | null = null
+  topSource: O | A[] | undefined | null = null,
+  quoteKeys: boolean = false
 ): void {
   const source = topSource || collection;
   // if (!utils.isCollection(collection)) throw ... // no need
   utils.eachItem(
     collection,
     (value: unknown, keyOrIndex: string | number): void | false => {
-      const note = typeof keyOrIndex === 'number' ? `[${keyOrIndex}]` : keyOrIndex;
+      const note =
+        typeof keyOrIndex === 'number'
+          ? `[${keyOrIndex}]`
+          : quoteKeys
+            ? utils.quoteNote(keyOrIndex)
+            : keyOrIndex;
       const currentNotation = Notation.join([parentNotation as string, note]);
       const isCollection = utils.isCollection(value);
       // if it's not a collection we'll execute the callback. if it's a
@@ -1438,7 +1452,15 @@ function _each<O extends UnknownObject, A = unknown>(
       }
       // deep iterating if collection
       if (isCollection)
-        _each(value as O | A[], callback, reverseIfArray, byLevel, currentNotation, source);
+        _each(
+          value as O | A[],
+          callback,
+          reverseIfArray,
+          byLevel,
+          currentNotation,
+          source,
+          quoteKeys
+        );
     },
     null,
     reverseIfArray

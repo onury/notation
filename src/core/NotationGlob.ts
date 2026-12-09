@@ -11,7 +11,12 @@ import { NotationError } from './NotationError.js';
 // http://en.wikipedia.org/wiki/Wildcard_character#Computing
 
 // created test @ https://regex101.com/r/U08luj/2
-const reMATCHER = /(\[(\d+|\*|".*"|'.*')\]|[a-z$_][a-z$_\d]*|\*)/gi; // ! negation should be removed first
+// quoted keys are matched lazily, so `['a']['b']` splits into two notes.
+const reMATCHER = /(\[(\d+|\*|".*?"|'.*?')\]|[a-z$_][a-z$_\d]*|\*)/gi; // ! negation should be removed first
+// what a `*` matches in a regexp: a key in JS variable syntax or in
+// quoted bracket notation (`['prop/1']`). quotes are escaped (\x22, \x27)
+// so the quote-aware lookaheads in toRegExp() are not thrown off.
+const sreKEY_BRACKET = '\\[(?:\\x27.*?\\x27|\\x22.*?\\x22)\\]';
 const sreJsVAR = '[a-z$_][a-z$_\\d]*';
 const reJsVAR = /[a-z$_][a-z$_\d]*/i;
 // array index or wildcard, or object bracket notation
@@ -309,15 +314,25 @@ export class NotationGlob {
       .replace(/\\\[\\\*\\\](?=(?:[^"]|"[^"]*")*$)(?=(?:[^']|'[^']*')*$)/g, '\\[\\d+\\]')
       // `*` within quotes (e.g. ['*']) is non-wildcard, just a regular star char.
       // `*` outside of quotes is always JS variable syntax e.g. `prop.*`
-      .replace(/\\\*(?=(?:[^"]|"[^"]*")*$)(?=(?:[^']|'[^']*')*$)/g, '[a-z$_][a-z$_\\d]*')
+      // a dotted `.*` also matches a bracketed key, which takes no dot:
+      // `*.y` matches both `x.y` and `['prop/1'].y`.
+      .replace(
+        /\\\.\\\*(?=(?:[^"]|"[^"]*")*$)(?=(?:[^']|'[^']*')*$)/g,
+        `(?:\\.[a-z$_][a-z$_\\d]*|${sreKEY_BRACKET})`
+      )
+      .replace(
+        /\\\*(?=(?:[^"]|"[^"]*")*$)(?=(?:[^']|'[^']*')*$)/g,
+        `(?:[a-z$_][a-z$_\\d]*|${sreKEY_BRACKET})`
+      )
       .replace(/\\\?/g, '.');
 
     return new RegExp('^' + g + '(?:[\\[\\.].+|$)', 'i');
     // it should either end ($) or continue with a dot or bracket. So for
-    // example, `company.*` will produce `/^company\.[a-z$_][a-z$_\\d]*(?:[\\[|\\.].+|$)/`
-    // which will match both `company.name` and `company.address.street` but
-    // will not match `some.company.name`. Also `!password` will not match
-    // `!password_reset`.
+    // example, `company.*` will produce
+    // `/^company(?:\.[a-z$_][a-z$_\d]*|\[(?:\x27.*?\x27|\x22.*?\x22)\])(?:[\[\.].+|$)/`
+    // which will match `company.name`, `company['zip-code']` and
+    // `company.address.street` but will not match `some.company.name`.
+    // Also `!password` will not match `!password_reset`.
   }
 
   /**

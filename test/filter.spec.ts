@@ -452,4 +452,60 @@ describe('Notation#filter()', () => {
       });
     });
   });
+  describe('#filter() » a wildcard glob over a source with keys that are not identifiers (#47)', () => {
+    const source = () => ({
+      name: 'Fred',
+      'prop/1': 1,
+      items: [
+        { brand: 'Apple', model: 'iPhone' },
+        { brand: 'Samsung', model: 'S26' }
+      ]
+    });
+
+    test('an array wildcard glob keeps the special key', () => {
+      const filtered = notate(source()).filter(['*', '!name', '!items[*].brand']).value;
+      expect(filtered).toEqual({
+        'prop/1': 1,
+        items: [{ model: 'iPhone' }, { model: 'S26' }]
+      });
+    });
+
+    test('an object wildcard glob reaches into a special key', () => {
+      const src = { 'a/b': { y: 1, z: 2 }, 'c-d': { y: 3 }, x: { y: 4, z: 5 } };
+      expect(notate(src).filter(['*', '!*.y']).value).toEqual({
+        'a/b': { z: 2 },
+        'c-d': {},
+        x: { z: 5 }
+      });
+      expect(notate(src).filter(['*.z']).value).toEqual({ 'a/b': { z: 2 }, x: { z: 5 } });
+    });
+
+    test('nested special keys, numeric keys and keys with quotes', () => {
+      const src = {
+        'a/b': { 'c/d': { keep: 1, drop: 2 }, '1': { drop: 3 } },
+        "it's": [{ drop: 4, keep: 5 }],
+        'say "hi"': { drop: 6 }
+      };
+      expect(notate(src).filter(['*', '!*.*.drop', '!["it\'s"][*].drop', '!*.drop']).value).toEqual(
+        {
+          'a/b': { 'c/d': { keep: 1 }, '1': {} },
+          "it's": [{ keep: 5 }],
+          'say "hi"': {}
+        }
+      );
+    });
+
+    test('a negated special key with a wildcard elsewhere', () => {
+      const filtered = notate(source()).filter(['*', "!['prop/1']", '!items[*].brand']).value;
+      expect(filtered).toEqual({ name: 'Fred', items: [{ model: 'iPhone' }, { model: 'S26' }] });
+    });
+
+    test('each() still gives the raw keys', () => {
+      const notations: string[] = [];
+      notate({ 'a/b': { x: 1 } }).each((n) => {
+        notations.push(n);
+      });
+      expect(notations).toEqual(['a/b.x']);
+    });
+  });
 });

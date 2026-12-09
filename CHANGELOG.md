@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/) and this project adheres to [Semantic Versioning](http://semver.org).
 
+## Unreleased
+
+### Fixed
+- `filter()` no longer throws `Invalid glob notation` when a glob has a wildcard (e.g. `items[*].brand` or `*.y`) and the source has a key that is not a valid identifier (e.g. `'prop/1'`, `'a-b'`, `'1'`). Such keys are now kept, and wildcards reach into them. Reported in [#47](https://github.com/onury/notation/issues/47).
+- `Notation.split()` and `NotationGlob.split()` now split side-by-side quoted keys (`['a/b']['c/d']`) into separate notes instead of one.
+- A glob wildcard (`*`) now matches a key in bracket notation in `NotationGlob#test()`, e.g. `*.y` matches `['prop/1'].y`.
+
 ## 3.0.2 (2026-11-14)
 
 ### Fixed

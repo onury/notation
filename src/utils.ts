@@ -201,6 +201,13 @@ export const utils = {
     // glob.replace(/(.+?)(\.\*|\[\*\])*$/, '$1')
     glob.replace(NON_NEG_WILDCARD_TRAIL, '$1'),
 
+  // gives an object key as a note: as is when it is a valid identifier,
+  // otherwise in bracket notation, e.g. `prop/1` » `['prop/1']`.
+  quoteNote: (key: string): string => {
+    if (VAR.test(key)) return key;
+    return key.includes("'") ? `["${key}"]` : `['${key}']`;
+  },
+
   normalizeNote: (note: string): string | number => {
     if (VAR.test(note)) return note;
 

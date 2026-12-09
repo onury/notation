@@ -104,6 +104,10 @@ describe('Notation', () => {
     expect(split('[10].x.y[1].a')).toEqual(['[10]', 'x', 'y', '[1]', 'a']);
     expect(split('a.b[0].x.y["5"].z')).toEqual(['a', 'b', '[0]', 'x', 'y', '["5"]', 'z']);
     expect(split('a.b[0][1][0]')).toEqual(['a', 'b', '[0]', '[1]', '[0]']);
+    // quoted keys side by side are separate notes
+    expect(split("['a/b']['c/d']")).toEqual(["['a/b']", "['c/d']"]);
+    expect(split('["a/b"].x["c/d"]')).toEqual(['["a/b"]', 'x', '["c/d"]']);
+    expect(split("['it's']")).toEqual(["['it's']"]);
     expect(() => split('')).toThrow();
     expect(() => split('.')).toThrow();
     expect(() => split(' . ')).toThrow();

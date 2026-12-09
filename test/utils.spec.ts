@@ -140,6 +140,14 @@ describe('utils', () => {
     expect(utils.pregQuote('x y z 1 2 3')).toEqual('x y z 1 2 3');
   });
 
+  test('.quoteNote()', () => {
+    expect(utils.quoteNote('a')).toEqual('a');
+    expect(utils.quoteNote('$_x1')).toEqual('$_x1');
+    expect(utils.quoteNote('prop/1')).toEqual("['prop/1']");
+    expect(utils.quoteNote('1')).toEqual("['1']");
+    expect(utils.quoteNote("it's")).toEqual('["it\'s"]');
+  });
+
   test('.normalizeNote()', () => {
     expect(utils.normalizeNote('a')).toEqual('a');
     expect(() => utils.normalizeNote('a.b')).toThrow();
