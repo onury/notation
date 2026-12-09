@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file. The format 
 ## 3.0.4 (2026-12-10)
 
 ### Fixed
-- `filter()` handles two more kinds of keys that 3.0.3 got wrong under a wildcard glob, and a negated glob now reaches into them:
+- `filter()` handles three kinds of keys that 3.0.3 got wrong under a wildcard glob, and a negated glob now reaches into them:
   - An empty-string key (`''`) is kept as is. 3.0.3 turned `{ '': { a: 1 } }` filtered by `*.a` into `{ undefined: { a: 1 } }`, and `!*.b` never removed `b` from under it.
   - A key holding a quote followed by a bracket (e.g. `x'"]y` or `a"]b`) stays whole. 3.0.3 cut it short, so `!*.b` kept `b` under it.
   - A key holding a line break works like any other; it threw `Invalid glob notation` as #47 did.
