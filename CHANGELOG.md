@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file. The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/) and this project adheres to [Semantic Versioning](http://semver.org).
 
-## Unreleased
+## 3.0.3 (2026-12-09)
 
 ### Fixed
 - `filter()` no longer throws `Invalid glob notation` when a glob has a wildcard (e.g. `items[*].brand` or `*.y`) and the source has a key that is not a valid identifier (e.g. `'prop/1'`, `'a-b'`, `'1'`). Such keys are now kept, and wildcards reach into them. Reported in [#47](https://github.com/onury/notation/issues/47).
