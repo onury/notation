@@ -150,15 +150,16 @@ export function pick(
     decision: IDecision
   ): Collection | undefined {
     const object = Object(value) as UnknownObject;
-    const byIndex = deeper.filter((g) => typeof g.notes[depth] === 'number');
     const list: unknown[] = [];
-    byIndex.forEach((g) => {
-      const index = g.notes[depth] as number;
-      if (isExactTo(g, depth) && index in object) list[index] = object[index];
+    deeper.forEach((g) => {
+      const index = g.notes[depth];
+      if (typeof index === 'number' && isExactTo(g, depth) && index in object) {
+        list[index] = object[index];
+      }
     });
-    const items = pickItems(list, byIndex, depth, decision);
-    const byName = deeper.filter((g) => typeof g.notes[depth] !== 'number');
-    const props = pickProps(object, byName, depth, decision);
+    // (the items are for the globs with an index, the properties for those with a name)
+    const items = pickItems(list, deeper, depth, decision);
+    const props = pickProps(object, deeper, depth, decision);
     if (!items || !props) return items ?? props;
     const result: UnknownObject = {};
     items.forEach((item, index) => {
