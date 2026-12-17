@@ -5,20 +5,22 @@ All notable changes to this project will be documented in this file. The format 
 ## Unreleased
 
 ### Changed
-- `filter()` throws if the source is an array and the list includes all (`*`) but excludes a property of an object, or vice versa. `['*', '!password']` on an array of objects returned everything, passwords included. Use `['[*]', '![*].password']` instead.
+- `filter()` throws if the source is an array and the list includes all (`*`) but excludes a property of an object, or vice versa. `['*', '!password']` on an array of objects returned everything, passwords included. Use `['[*]', '![*].password']` instead. (An empty array throws too, so you'll notice before there is data.)
+- `filter()` throws if the list excludes a part of a value that isn't plain data: an `Error`, a function, a `Map`, a `URL` and the like. It can't be taken out safely: a message is also in the `stack`, and a getter can't be removed. It used to be removed from the source too, or stay readable. Exclude the whole value (`!error`), or include only what is needed (`error.code`).
+- A property that isn't enumerable, such as the message of an error, is only included by its exact path (`error.message`), and then what excludes it counts as for any other.
 - `filter()` is 7 times faster at taking a field out of a list of records: with `['[*]', '![*].user.password']`, 10,000 records take 24 ms instead of 170 ms (median, Node.js 24). Lists of globs with more wildcards gain more.
 
 ### Fixed
 - `filter()` builds its result in one pass over the source, taking only what the globs hold. It used to copy the source, then remove from the copy, which caused most of the below.
 - `filter()` no longer lets an excluded value be read through a `__proto__` key in the source (as `JSON.parse()` can make). With `['*', '!isAdmin']`, filtering `{"__proto__": {"isAdmin": true}}` gave an object whose `isAdmin` was `true`. Such a key is now copied as any other; also by `clone()`, `set()`, `merge()`, `expand()` and `flatten()`.
-- `filter()` no longer changes the source when there is an object in it that isn't cloned. `!error.config` deleted `config` from the source's own `Error`; the result now has a copy of the error without it. Other types (a function, a `Map`, a `URL`) can't be copied. They are still shared with the source, and `filter()` throws if a glob excludes an own property of one, or a getter by its exact path (`!url.password`, which was ignored).
+- `filter()` no longer changes the source when there is an object in it that isn't cloned: `!error.config` deleted `config` from the source's own `Error`. Such a value is shared with the source, so excluding a part of it now throws (see above).
 - A wildcard glob now matches a value that is an empty object or array. `['*', '!*.x']` left `x` in if it was `{}` or `[]`, and `['*.x']` left it out.
 - A negated wildcard glob now reaches under any key. It missed a key that holds both `']` and `"]`.
 - A glob with an apostrophe in a quoted key after a wildcard (`!*["it's"]`) works. It threw, or matched nothing. This goes for `hasMagic()`, `compare()`, `sort()`, `toRegExp()` and the `regexp` getter too.
 - In restrictive mode, an excluded object no longer leaves its keys behind, and `normalize()` and `union()` drop a glob that another one covers. `['*', '*.*.id', '!secret']` returned `secret` with empty objects in it (since 3.0.5).
-- An excluded `error.message` is no longer in the `stack` of the error that `filter()` returns.
 - `filter()` and `merge()` check the source as it is, after `flatten()` has made an object of an array.
 - `filter()` honors the `preserveIndices` option.
+- A trailing wildcard after a quoted key with a line break in it (`['a\nb'].*`) is the same as the key alone.
 - `filter()` no longer reads a string as an array: `!a[0]` threw a `TypeError` if `a` was a string.
 - `filter()` no longer throws an integrity error for a glob that isn't in the list: `['p', '!*.*']` threw for `!p.*` if `p` was a string.
 

@@ -3,8 +3,6 @@
  *  here value by value and without the library.
  */
 
-import { isDeepStrictEqual } from 'node:util';
-
 type Key = string | number;
 const KEY = Symbol('*');
 const INDEX = Symbol('[*]');
@@ -92,6 +90,22 @@ const covers = (notes: (Key | symbol)[], path: Key[]): boolean =>
   notes.length <= path.length &&
   notes.every((n, i) => n === path[i] || n === (typeof path[i] === 'number' ? INDEX : KEY));
 
+/** Whether there is something at the rest of the path, from the given level on. */
+function has(value: any, notes: IGlob['notes'], level: number): boolean {
+  if (level === notes.length) return true;
+  if ((typeof value !== 'object' || value === null) && typeof value !== 'function') return false;
+  const note = notes[level];
+  const isList = Array.isArray(value);
+  const isExact = !notes.slice(0, level).some(isWild);
+  const own = isList ? [...value.keys()] : Object.keys(value);
+  if (isWild(note))
+    return (note === INDEX) === isList && own.some((k) => has(value[k], notes, level + 1));
+  if (typeof note === 'number' && !isList) return false;
+  // by its exact path, anything that can be read
+  const isThere = isExact ? (note as Key) in value : Object.keys(value).includes(String(note));
+  return isThere && has(value[note as Key], notes, level + 1);
+}
+
 /** Stand for no value: not asked for, or asked for and excluded. */
 const NONE = Symbol('none');
 const REMOVED = Symbol('removed');
@@ -119,10 +133,7 @@ export function describe(value: any): any {
       return [key, enumerable ? describe(value[key]) : { hidden: describe(value[key]) }];
     })
     .sort(([a], [b]) => (a < b ? -1 : 1));
-  // (the stack goes with a message that is changed; it only matters for one that is a text)
-  const hasStack =
-    value instanceof Error && (Object(value.message) === value.message || !!value.stack);
-  const type = value instanceof Error ? [value.constructor.name, hasStack] : [];
+  const type = value instanceof Error ? [value.constructor.name, !!value.stack] : [];
   return { type: [Object.prototype.toString.call(value), ...type], props };
 }
 
@@ -186,41 +197,35 @@ export function expected(
     }
     if (!isCollection && !isFunction) return isHeld ? value : none;
 
+    // an error or a function is there as it is, or not at all
+    if (isHeld && (isError || isFunction)) {
+      const isPart = (g: IGlob): boolean =>
+        g.notes.length > path.length && covers(g.notes.slice(0, path.length), path);
+      if (negated.some((g) => isPart(g) && has(value, g.notes, path.length))) throw new Mismatch();
+      return value;
+    }
+
     const keys: Key[] = Array.isArray(value) ? [...value.keys()] : Object.keys(value);
     const items = keys.map((key) => ({ key, got: build(value[key], [...path, key], isNamed) }));
-    // a hidden property is only reached by its exact path. it's a part of the error or
-    // function, but not of an object made of some of its properties; unless asked for.
+    // a hidden property is only included by its exact path
     HIDDEN.filter(
       (key) => Object.getOwnPropertyDescriptor(value, key)?.enumerable === false
     ).forEach((key) => {
       const hiddenPath = [...path, key];
       const isExact = (g: IGlob): boolean =>
-        isNamed(g) &&
-        (g.notes.length <= path.length || hiddenPath.every((note, i) => note === g.notes[i]));
-      const isAsked = positives.some((g) => g.notes.length > path.length && isExact(g));
-      if (!isHeld && !isAsked) return;
-      const got = build(value[key], hiddenPath, isExact);
-      // a function can't be copied
-      if (isHeld && isFunction && got !== value[key]) throw new Mismatch();
-      items.push({ key, got });
+        g.notes.length > path.length && hiddenPath.every((note, i) => note === g.notes[i]);
+      if (!positives.some((g) => isExact(g) && isNamed(g))) return;
+      const counts = (g: IGlob): boolean =>
+        isNamed(g) && (g.isNegated || g.notes.length <= path.length || isExact(g));
+      items.push({ key, got: build(value[key], hiddenPath, counts) });
     });
-    if (isHeld && isFunction) return value;
     const isThere = items.some(({ got }) => got !== NONE && (got !== REMOVED || !isExcluded));
     if (!isHeld && !isThere) return none;
     if (!Array.isArray(value)) {
-      const result: any = isError && isHeld ? new TypeError('text') : {};
-      if (isError && isHeld) {
-        // with no message, or another one, there is no stack either
-        const got = items.find(({ key }) => key === 'message')?.got;
-        if (!isDeepStrictEqual(describe(got), describe(value.message)) || got === REMOVED) {
-          delete result.stack;
-        }
-        delete result.message;
-      }
+      const result: any = {};
       const entries = items.filter(({ got }) => got !== NONE && got !== REMOVED);
       entries.forEach(({ key, got }) => {
-        const enumerable = !isHeld || Object.getOwnPropertyDescriptor(value, key)!.enumerable;
-        Object.defineProperty(result, key, { value: got, enumerable });
+        Object.defineProperty(result, key, { value: got, enumerable: true });
       });
       return result;
     }

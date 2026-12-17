@@ -72,16 +72,26 @@ Notation.create({ x: 1 }).filter(['*', '!x']).value;
 // » {}
 ```
 
-## Values That Can't Be Copied
+## Values That Aren't Plain Data
 
-`filter()` never changes the source, so to exclude something from a value it has to
-make a copy of it. It can for objects, arrays and errors. Anything else, such as a
-function, a `Map` or a `URL`, is shared with the source as it is, and `filter()` throws
-if a glob excludes one of its own properties, or a getter like `!url.password`.
+Objects and arrays are copied, and an instance of a class becomes a plain object.
+Anything else, such as an `Error`, a function, a `Map` or a `URL`, is put in the result
+as it is. There is no safe way to take something out of one, so `filter()` throws if a
+glob excludes a part of it:
+
+```js
+const data = { id: 1, error: new Error('Wrong password: 1234') };
+Notation.create(data).filter(['*', '!error.message']);
+// » throws NotationError
+
+Notation.create(data).filter(['*', '!error']).value;   // leave it all out
+// » { id: 1 }
+Notation.create(data).filter(['id', 'error.message']).value;   // include a part of it
+// » { id: 1, error: { message: 'Wrong password: 1234' } }
+```
 
 A property that isn't enumerable (the `message` of an error, the `name` of a function)
-isn't data. Only a glob with its exact path reaches it: `error.message` does,
-`*.message` doesn't. An excluded message takes the `stack` with it, which repeats it.
+isn't data, so a wildcard doesn't reach it: `error.message` does, `*.message` doesn't.
 
 Globs are about paths. If the same object is in the data twice, exclude it at both.
 

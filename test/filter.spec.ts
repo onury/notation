@@ -1,6 +1,5 @@
 /* eslint camelcase:0, max-lines-per-function:0, consistent-return:0, max-statements:0, max-lines:0, max-len:0 */
 
-import { runInNewContext } from 'node:vm';
 import { Notation } from '../src/core/Notation.js';
 import type { UnknownObject } from '../src/types.js';
 import { utils } from '../src/utils.js';
@@ -507,99 +506,6 @@ describe('Notation#filter()', () => {
     expect(filter(['*']).isAdmin).toBeUndefined();
   });
 
-  test('#filter() » an object that is not cloned is shared, or copied without what is excluded', () => {
-    const error = Object.assign(new TypeError('no'), {
-      config: { token: 't', url: 'u', nested: { a: 1 } },
-      code: 1
-    });
-    (error.config as any).self = error; // it may well be circular
-    (error.config as any).loop = error.config;
-    const data = { e: error, n: 1 };
-    const filter = (globs: string[]): any => notate(data).filter(globs).value;
-
-    expect(filter(['*', '!n']).e).toBe(error);
-    expect(filter(['*', '!*.missing']).e).toBe(error);
-    expect(filter(['*', '!e.config.missing']).e).toBe(error);
-
-    const { e } = filter(['*', '!e.config.token']);
-    expect(e).toBeInstanceOf(TypeError);
-    expect(e.message).toBe('no');
-    expect(e.code).toBe(1);
-    expect(Object.keys(e.config)).toEqual(['url', 'nested', 'self', 'loop']);
-    // what stays is still the source's own
-    expect(e.config.nested).toBe(error.config.nested);
-    expect(Object.getOwnPropertyDescriptor(e, 'config')).toMatchObject({
-      enumerable: true,
-      writable: true,
-      configurable: true
-    });
-    expect(Object.getOwnPropertyDescriptor(e, 'message')?.enumerable).toBe(false);
-    // two globs, only one of which reaches in
-    expect(filter(['*', '!e.config.token', '!e.other.x']).e.config).not.toHaveProperty('token');
-    expect(Object.keys(e)).toEqual(['config', 'code']);
-    e.config.url = 'changed';
-    e.config = 1;
-
-    expect(filter(['*', '!*.config']).e).not.toHaveProperty('config');
-    expect(filter(['*', '!e.config']).e).toBeInstanceOf(TypeError);
-    // not enumerable: only by its name
-    expect(Object.hasOwn(filter(['*', '!e.message']).e, 'message')).toBe(false);
-    expect(() => filter(['*', '!e.*'])).toThrow("type of 'error'");
-    // a part of it makes a plain object
-    expect(filter(['e.code', 'e.message'])).toEqual({ e: { code: 1, message: 'no' } });
-    expect(filter(['*.code'])).toEqual({ e: { code: 1 } });
-    expect(filter(['*.missing'])).toEqual({});
-    expect(filter(['*.code', '!*.code'])).toEqual({});
-
-    expect(error.message).toBe('no');
-    expect(error.config.token).toBe('t');
-    expect(error.config.url).toBe('u');
-  });
-
-  test("#filter() » what is left of an excluded object is never the source's own", () => {
-    const inner = Object.assign(new Error('db password'), { code: 'E1' });
-    const err = Object.assign(new Error('top'), { inner });
-    const filter = (data: any, globs: string[]): any => notate(data).filter(globs).value;
-
-    const { inner: left } = filter({ err }, ['*', '!err.inner', 'err.inner.code']).err;
-    expect(left).toEqual({ code: 'E1' });
-    expect(left).not.toBeInstanceOf(Error);
-    expect(left.message).toBeUndefined();
-
-    class User {
-      id = 1;
-      get hash(): string {
-        return 'secret';
-      }
-    }
-    const e = Object.assign(new Error('x'), { user: new User(), cfg: { [Symbol('s')]: 1 } });
-    const only = filter({ e }, ['*', '!e.user', 'e.user.id']).e.user;
-    expect(only).toEqual({ id: 1 });
-    expect(only.hash).toBeUndefined();
-    const { cfg } = filter({ e }, ['*', '!e.cfg.*']).e;
-    expect(Reflect.ownKeys(cfg)).toEqual([]);
-    expect(
-      filter({ e: Object.assign(new Error('x'), { cfg: null }) }, ['*', '!e.cfg.*']).e.cfg
-    ).toEqual({});
-  });
-
-  test('#filter() » an array in an object that is not cloned', () => {
-    const list = [{ id: 1, s: 1 }, { id: 2, s: 2 }, [3, 4]];
-    const e = Object.assign(new Error('x'), { list, n: 1 });
-    const filter = (...globs: string[]): any => notate({ e }).filter(['*', ...globs]).value.e;
-    expect(filter('!e.list[1].s').list).toEqual([{ id: 1, s: 1 }, { id: 2 }, [3, 4]]);
-    expect(filter('!e.list[0].s', '!e.list[2][0]').list).toEqual([{ id: 1 }, { id: 2, s: 2 }, [4]]);
-    expect(filter('!e.list[*].s').list).toEqual([{ id: 1 }, { id: 2 }, [3, 4]]);
-    expect(filter('!e.list[0]').list).toEqual([{ id: 2, s: 2 }, [3, 4]]);
-    expect(filter('!e.list[*]').list).toEqual([]);
-    expect(filter('!e.list[2][*]', '!e.n').list).toEqual([list[0], list[1], []]);
-    // nothing in it is excluded: still the source's own
-    expect(filter('!e.list[5]', '!e.list[0].x', '!e.list[0][0]')).toBe(e);
-    expect(filter('!e.n').list).toBe(list);
-    expect(list).toHaveLength(3);
-    expect(list[1]).toEqual({ id: 2, s: 2 });
-  });
-
   test('#filter() » strict: what should be emptied has to be there, if the list holds it', () => {
     const filter =
       (data: any, ...globs: string[]) =>
@@ -615,169 +521,173 @@ describe('Notation#filter()', () => {
     expect(filter({ a: {} }, 'a', '!*')()).toEqual({ a: {} });
   });
 
-  test('#filter() » an error is copied as a real one, and can be filtered again', () => {
-    const e = Object.assign(new TypeError('no', { cause: 'c' }), {
-      config: { token: 't', url: 'u' }
-    });
-    const once = notate({ e }).filter(['*', '!e.config.token']).value as any;
-    const twice = notate(once).filter(['*', '!e.config.url']).value as any;
-    for (const copy of [once.e, twice.e]) {
-      expect(copy).not.toBe(e);
-      expect(copy).toBeInstanceOf(TypeError);
-      expect(Object.prototype.toString.call(copy)).toBe('[object Error]');
-      expect([copy.message, copy.cause, copy.stack]).toEqual(['no', 'c', e.stack]);
-    }
-    expect(twice.e.config).toEqual({});
-    const bare = new Error('x');
-    const { b } = notate({ b: bare }).filter(['*', '!b.stack']).value as any;
-    expect(b.stack).toBeUndefined();
-    expect(b.message).toBe('x');
-    delete bare.stack;
-    const copy = (notate({ b: Object.assign(bare, { x: 1 }) }).filter(['*', '!b.x']).value as any)
-      .b;
-    expect(Object.hasOwn(copy, 'stack')).toBe(false);
+  test('#filter() » the source is checked as it is now, not as it was', () => {
+    const flat = () => notate([{ a: 1, password: 2 }] as any).flatten();
+    expect(flat().filter(['*', '!["[0].password"]']).value).toEqual({ '[0].a': 1 });
+    expect(() => flat().filter(['[*]', '![0].password'])).toThrow('The source is an object');
   });
 
-  test('#filter() » nothing can be excluded from a value that can not be copied', () => {
-    class Tagged {
-      get [Symbol.toStringTag](): string {
-        return 'Tagged';
-      }
-    }
-    const values = {
-      map: new Map(),
-      fn: () => 1,
-      promise: Promise.resolve(),
-      tagged: new Tagged(),
-      url: new URL('http://h.com'),
-      bytes: new Uint8Array([1]),
-      text: new String('ab')
-    };
-    Object.entries(values).forEach(([key, v]) => {
-      const data = { [key]: Object.assign(v, { secret: 1, ok: 2 }) };
-      const filter = (globs: string[]): any => notate(data).filter(globs).value;
-      for (const globs of [
-        ['*', `!${key}.secret`],
-        ['*', '!*.secret']
-      ]) {
-        expect(() => filter(globs)).toThrow(
-          /^Integrity failed. Cannot exclude 'secret' from a value which has a type of '\w+'.$/
-        );
-      }
-      // a buffer's keys are its content
-      if (key === 'bytes' || key === 'text') expect(filter(['*', '!*.*'])[key]).toBe(v);
-      else expect(() => filter(['*', '!*.*'])).toThrow("Cannot exclude 'secret'");
-      // it's there as a whole, not at all, or in part as a plain object
-      expect(filter(['*', `!${key}.other`])[key]).toBe(v);
-      expect(filter(['*', `!${key}`])).toEqual({});
-      expect(filter([`${key}.ok`])).toEqual({ [key]: { ok: 2 } });
-    });
-  });
-
-  test('#filter() » what is not data is only reached by its exact path', () => {
-    const save = (): number => 1;
-    const error = new Error('pw');
-    const data = { user: { name: 'x', id: 1 }, save, error };
-    const filter = (...globs: string[]): any => notate(data).filter(globs).value;
-    // every function has a name and a length, every error a message
-    expect(filter('*', '!*.name', '!*.length', '!*.message')).toEqual({
-      user: { id: 1 },
-      save,
-      error
-    });
-    expect(filter('*.name')).toEqual({ user: { name: 'x' } });
-    expect(filter('*.message')).toEqual({});
-    expect(filter('error.message', 'save.name')).toEqual({
-      error: { message: 'pw' },
-      save: { name: 'save' }
-    });
-    expect(() => filter('*', '!save.name')).toThrow("Cannot exclude 'name'");
-  });
-
-  test('#filter() » an excluded message is not in the stack either', () => {
-    const e = Object.assign(new Error('password=1'), { code: 1 });
-    const { e: copy } = notate({ e }).filter(['*', '!e.message']).value as any;
-    expect(copy).toBeInstanceOf(Error);
-    expect(copy.message).toBe('');
-    expect(String(copy.stack)).not.toContain('password');
-    expect(copy.code).toBe(1);
-    expect(e.stack).toContain('password');
-  });
-
-  test('#filter() » a getter of the prototype can not be excluded, so it throws', () => {
+  describe('#filter() » a value that is not plain data: an error, a function, a Map etc.', () => {
     class Custom extends Error {
       get token(): string {
         return 't';
       }
     }
-    const data = {
-      url: new URL('http://u:p@h.com'),
-      map: new Map(),
-      e: new Custom('x'),
-      in: Object.assign(new Error('x'), { map: new Map() })
-    };
-    const filter = (...globs: string[]) => notate(data).filter(globs).value as any;
-    expect(() => filter('*', '!url.password')).toThrow(
-      "Cannot exclude 'password' from a value which has a type of 'url'."
-    );
-    expect(() => filter('*', '!map.size')).toThrow("Cannot exclude 'size'");
-    expect(() => filter('*', '!e.token')).toThrow("Cannot exclude 'token'");
-    expect(() => filter('*', '!in.map.size')).toThrow("Cannot exclude 'size'");
-    // none that is not a getter, not there, or behind a wildcard
-    expect(filter('*', '!map.get', '!map.other', '!map.__proto__', '!*.size').map).toBe(data.map);
-    expect(filter('url.password')).toEqual({});
-    expect(filter('url.ok', 'e.ok', '!url.password', '!e.token')).toEqual({});
-    expect(filter('*', '!url')).not.toHaveProperty('url');
-    // an instance of a class is copied as a plain object, without its getters
+    class Tagged {
+      get [Symbol.toStringTag](): string {
+        return 'Tagged';
+      }
+    }
     class Plain {
       id = 1;
       get hash(): string {
         return 'h';
       }
     }
-    const { p } = notate({ p: new Plain() }).filter(['*', '!p.hash']).value as any;
-    expect(p).toEqual({ id: 1 });
-    expect(p.hash).toBeUndefined();
-  });
+    const values = (): Record<string, any> => ({
+      error: new TypeError('text'),
+      custom: new Custom('text'),
+      map: new Map(),
+      fn: () => 1,
+      promise: Promise.resolve(),
+      tagged: new Tagged(),
+      url: new URL('http://u:p@h.com'),
+      bytes: new Uint8Array([1]),
+      text: new String('ab')
+    });
+    const filter = (data: any, ...globs: string[]): any => notate(data).filter(globs).value;
+    const refused =
+      /^Integrity failed for glob '.+'. Cannot exclude a part of a value which has a type of '\w+'/;
 
-  test('#filter() » an array or an error with a type tag is still one', () => {
-    class List extends Array {
-      get [Symbol.toStringTag](): string {
-        return 'List';
+    test('it is shared as it is, unless a glob excludes something in it: that is refused', () => {
+      Object.entries(values()).forEach(([key, v]) => {
+        const loop: any = { a: 1 };
+        loop.loop = loop; // it may well be circular
+        const own = { secret: 1, ok: 2, deep: { list: [{ id: 1 }], plain: new Plain(), loop } };
+        const data = { [key]: Object.assign(v, own), n: 1 };
+        for (const path of [
+          'secret',
+          'deep',
+          'deep.list',
+          'deep.list[0]',
+          'deep.list[*].id',
+          'deep.list.length',
+          'deep.plain.hash',
+          'deep.loop.loop.a'
+        ]) {
+          expect(() => filter(data, '*', `!${key}.${path}`), `${key}.${path}`).toThrow(refused);
+        }
+        for (const path of [
+          'other',
+          'secret.x',
+          'deep.other.x',
+          'deep.list[1]',
+          'deep[0]',
+          'deep.*[5]'
+        ]) {
+          expect(filter(data, '*', `!${key}.${path}`)[key], `${key}.${path}`).toBe(v);
+        }
+        // also with a wildcard: its data, but not what is not enumerable
+        expect(() => filter(data, '*', '!*.secret')).toThrow(refused);
+        expect(() => filter(data, '*', '!*.deep.*.id', '!*.deep.*[*].id')).toThrow(refused);
+        const hidden = [
+          '!*.name',
+          '!*.message',
+          '!*.length',
+          '!*.size',
+          '!*.*.hash',
+          '!*[*]',
+          '!*.*.*[3]'
+        ];
+        expect(filter(data, '*', ...hidden)[key]).toBe(v);
+        // the keys of a buffer or a text are its content
+        if (key === 'bytes' || key === 'text') expect(filter(data, '*', '!*.*')[key]).toBe(v);
+        else expect(() => filter(data, '*', '!*.*')).toThrow(refused);
+
+        // it can be left out, or in part be included as a plain object
+        expect(filter(data, '*', `!${key}`)).toEqual({ n: 1 });
+        expect(filter(data, '*', `!${key}`, `${key}.ok`)).toEqual({ [key]: { ok: 2 }, n: 1 });
+        const part = filter(data, `${key}.ok`, `${key}.deep.plain`)[key];
+        expect(part).toEqual({ ok: 2, deep: { plain: { id: 1 } } });
+        expect(part.deep.plain.hash).toBeUndefined();
+        expect(v.secret).toBe(1);
+      });
+    });
+
+    test('what can be read from it by its exact path counts, inherited or not', () => {
+      const v = values();
+      for (const path of [
+        'error.message',
+        'error.stack',
+        'custom.token',
+        'map.size',
+        'fn.name',
+        'url.password',
+        'bytes[0]',
+        'text.length'
+      ]) {
+        expect(() => filter(v, '*', `!${path}`), path).toThrow(refused);
       }
-    }
-    class Failure extends Error {
-      token = 't';
-      code = 2;
-      get [Symbol.toStringTag](): string {
-        return 'Failure';
+      expect(() => filter(v, '*', '!error.message')).toThrow(
+        "Integrity failed for glob '!error.message'. Cannot exclude a part of a value which has a type of 'error'. Exclude it all, or include only the parts of it that are needed."
+      );
+    });
+
+    test('a property that is not enumerable is included by its exact path, if nothing excludes it', () => {
+      const cause = { token: 1, b: 2 };
+      const data = {
+        error: new Error('text', { cause }),
+        save: () => 1,
+        user: { name: 'x', id: 1 }
+      };
+      expect(filter(data, 'error.message', 'save.name')).toEqual({
+        error: { message: 'text' },
+        save: { name: 'save' }
+      });
+      expect(filter(data, '*.name', '*.message')).toEqual({ user: { name: 'x' } });
+      expect(filter(data, 'error.cause', '!*.cause.token')).toEqual({ error: { cause: { b: 2 } } });
+      expect(filter(data, 'error.cause', '!*.*.token')).toEqual({ error: { cause: { b: 2 } } });
+      const strictly = (...globs: string[]) =>
+        notate(data).filter(globs, { restrictive: true }).value;
+      expect(strictly('error.message', '!*.message')).toEqual({ error: {} });
+      expect(strictly('error.message', 'user.id', '!*.*')).toEqual({ error: {}, user: {} });
+    });
+
+    test('an array is one whatever its type tag, and has only its items', () => {
+      class List extends Array {
+        get [Symbol.toStringTag](): string {
+          return 'List';
+        }
       }
-    }
-    const l = List.from([{ secret: 1, id: 2 }]);
-    expect(notate({ l }).filter(['*', '!l[0].secret']).value).toEqual({ l: [{ id: 2 }] });
-    const { e } = notate({ e: new Failure('x') }).filter(['*', '!e.token']).value as any;
-    expect(e).toBeInstanceOf(Failure);
-    expect([e.message, e.code, e.token]).toEqual(['x', 2, undefined]);
-    // one from another realm
-    const other = runInNewContext("Object.assign(new Error('x'), { token: 't' })");
-    const { o } = notate({ o: other }).filter(['*', '!o.token']).value as any;
-    expect(Object.prototype.toString.call(o)).toBe('[object Error]');
-    expect([o.message, o.token]).toEqual(['x', undefined]);
+      const l = List.from([{ secret: 1, id: 2 }]);
+      expect(filter({ l }, '*', '!l[0].secret')).toEqual({ l: [{ id: 2 }] });
+      const m = filter({ m: 'pw=1'.match(/pw/) }, '*', '!m.input').m;
+      expect(m).toEqual(['pw']);
+      expect(m.input).toBeUndefined();
+    });
+
+    test('a date or a regular expression is copied, without what it was given', () => {
+      const d = Object.assign(new Date(0), { secret: 1 });
+      const r = Object.assign(/a/g, { secret: 1 });
+      const result = filter({ d, r }, '*', '!d.secret', '!*.secret');
+      expect(result).toEqual({ d: new Date(0), r: /a/g });
+      expect([result.d.secret, result.r.secret]).toEqual([undefined, undefined]);
+    });
+
+    test('an instance of a class is copied as a plain object, without its getters', () => {
+      const { p } = filter({ p: new Plain() }, '*', '!p.hash');
+      expect(p).toEqual({ id: 1 });
+      expect(p.hash).toBeUndefined();
+      expect(Object.getPrototypeOf(p)).toBe(Object.prototype);
+    });
   });
 
-  test('#filter() » a date in an error is copied without what it was given', () => {
-    const d = Object.assign(new Date(0), { secret: 1 });
-    const e = Object.assign(new Error('x'), { d, s: 'text' });
-    const copy = (notate({ e }).filter(['*', '!e.d.secret']).value as any).e;
-    expect(copy.d).toEqual(new Date(0));
-    expect(copy.d.secret).toBeUndefined();
-    expect((notate({ e }).filter(['*', '!e.s.x']).value as any).e).toBe(e);
-  });
-
-  test('#filter() » the source is checked as it is now, not as it was', () => {
-    const flat = () => notate([{ a: 1, password: 2 }] as any).flatten();
-    expect(flat().filter(['*', '!["[0].password"]']).value).toEqual({ '[0].a': 1 });
-    expect(() => flat().filter(['[*]', '![0].password'])).toThrow('The source is an object');
+  test('#filter() » a trailing wildcard after a key with a line break', () => {
+    const data = { 'a\nb': 5, c: 5, d: { 'a\nb': {} } };
+    expect(notate(data).filter(["['a\nb'].*", 'c.*', "d['a\nb'].*"]).value).toEqual(data);
+    expect(notate({ 'a\nb': { x: 1, y: 2 } }).filter(["['a\nb'].*", '!*.x']).value).toEqual({
+      'a\nb': { y: 2 }
+    });
   });
 
   test('#filter() » what has no properties of its own to look into is kept as a whole', () => {

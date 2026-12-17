@@ -19,7 +19,7 @@ const OBJECT_BRACKETS = /^\[(?:'([\s\S]*)'|"([\s\S]*)"|`([\s\S]*)`)\]$/;
 const WILDCARD = /^(\[\*\]|\*)$/;
 // matches trailing wildcards at the end of a non-negated glob.
 // e.g. `x.y.*[*].*` » $1 = `x.y`, $2 = `.*[*].*`
-const NON_NEG_WILDCARD_TRAIL = /^(?!!)(.+?)(\.\*|\[\*\])+$/;
+const NON_NEG_WILDCARD_TRAIL = /^(?!!)([\s\S]+?)(\.\*|\[\*\])+$/;
 const NEGATE_ALL = /^!(\*|\[\*\])$/;
 // ending with '.*' or '[*]'
 

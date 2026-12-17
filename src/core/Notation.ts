@@ -726,9 +726,8 @@ export class Notation<
    * the source object. See `NotationGlob` class for more information.
    *
    * The source is never changed. An object of any other type than the ones
-   * `#clone()` copies (e.g. an `Error` or a `Map`) is shared with it as is. If
-   * a glob excludes something in an error, the result gets a copy without that.
-   * Other types can't be copied, so excluding a property of one throws.
+   * `#clone()` copies (e.g. an `Error` or a `Map`) is shared with it as is, so
+   * a glob that excludes a part of one throws.
    *
    * A property that is not enumerable (e.g. the message of an error) is only
    * reached by a glob without a wildcard up to its name.
@@ -742,7 +741,7 @@ export class Notation<
    * @throws {NotationError} - If any glob is invalid; if the globs exclude
    * something from an object while the source is an array, or vice versa; if a
    * value that should be emptied (e.g. `!x.*`) is not an object or array; or if
-   * something is excluded from a value that can't be copied.
+   * a part of a value is excluded that is not plain data (e.g. an `Error`).
    *
    * @example
    * const car = { brand: "Ford", model: { name: "Mustang", year: 1970 } };
