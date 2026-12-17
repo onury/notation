@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Changed
 - `filter()` throws if the source is an array and the list includes all (`*`) but excludes a property of an object, or vice versa. `['*', '!password']` on an array of objects returned everything, passwords included. Use `['[*]', '![*].password']` instead.
-- `filter()` is 8 times faster at taking a field out of a list of records: with `['[*]', '![*].user.password']`, 10,000 records take 22 ms instead of 174 ms (median, Node.js 24). Lists of globs with more wildcards gain more.
+- `filter()` is 7 times faster at taking a field out of a list of records: with `['[*]', '![*].user.password']`, 10,000 records take 24 ms instead of 170 ms (median, Node.js 24). Lists of globs with more wildcards gain more.
 
 ### Fixed
 - `filter()` builds its result in one pass over the source, taking only what the globs hold. It used to copy the source, then remove from the copy, which caused most of the below.
