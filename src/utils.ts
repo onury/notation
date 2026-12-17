@@ -101,6 +101,9 @@ export const utils = {
     }
   },
 
+  // the keys of an object's data.
+  dataKeys: (object: object): string[] => Object.keys(object).filter((k) => k !== '__proto__'),
+
   _cloneDeep: (collection: unknown): unknown => {
     const t = utils.type(collection);
 
@@ -128,8 +131,10 @@ export const utils = {
 
       case 'object': {
         const copy = {};
-        // only enumerable string keys
-        Object.keys(collection as UnknownObject).forEach((k) => {
+        // only enumerable string keys. never `__proto__` (an own one, as from
+        // `JSON.parse()`): any code that copies the result with `Object.assign()` or a
+        // spread would set its prototype with it.
+        utils.dataKeys(collection as object).forEach((k) => {
           utils.setOwn(copy, k, utils._cloneDeep((collection as UnknownObject)[k]));
         });
         return copy;

@@ -13,7 +13,7 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Fixed
 - `filter()` builds its result in one pass over the source, taking only what the globs hold. It used to copy the source, then remove from the copy, which caused most of the below.
-- `filter()` no longer lets an excluded value be read through a `__proto__` key in the source (as `JSON.parse()` can make). With `['*', '!isAdmin']`, filtering `{"__proto__": {"isAdmin": true}}` gave an object whose `isAdmin` was `true`. Such a key is now copied as any other; also by `clone()`, `set()`, `merge()`, `expand()` and `flatten()`.
+- `filter()` no longer lets an excluded value be read through a `__proto__` key in the source (as `JSON.parse()` can make). With `['*', '!isAdmin']`, filtering `{"__proto__": {"isAdmin": true}}` gave an object whose `isAdmin` was `true`. Such a key is now left out of what `filter()` and `clone()` return, so that copying the result (`Object.assign()`, a spread) can't set a prototype either. `set()`, `merge()`, `expand()` and `flatten()` make it an own property, never a prototype.
 - `filter()` no longer changes the source when there is an object in it that isn't cloned: `!error.config` deleted `config` from the source's own `Error`. Such a value is shared with the source, so excluding a part of it now throws (see above).
 - A wildcard glob now matches a value that is an empty object or array. `['*', '!*.x']` left `x` in if it was `{}` or `[]`, and `['*.x']` left it out.
 - A negated wildcard glob now reaches under any key. It missed a key that holds both `']` and `"]`.

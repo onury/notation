@@ -493,17 +493,20 @@ describe('Notation#filter()', () => {
     expect(filter({ a: 1 }, ['[0]'])).toEqual({});
   });
 
-  test('#filter() » a `__proto__` key in the data is just a key', () => {
-    const data = () => JSON.parse('{"n":1,"__proto__":{"isAdmin":true,"x":2}}');
+  test('#filter() » a `__proto__` key in the data is left out', () => {
+    const data = () =>
+      JSON.parse('{"n":1,"__proto__":{"isAdmin":true,"x":2},"a":{"__proto__":{"x":1}}}');
     const filter = (globs: string[]): any => notate(data()).filter(globs).value;
-    const all = filter(['*', '!isAdmin']);
-    expect(all.isAdmin).toBeUndefined();
-    expect(Object.getPrototypeOf(all)).toBe(Object.prototype);
-    expect(Object.keys(all)).toEqual(['n', '__proto__']);
-    expect(JSON.stringify(filter(['*', '!__proto__']))).toBe('{"n":1}');
-    expect(JSON.stringify(filter(['*', '!*.isAdmin']))).toBe('{"n":1,"__proto__":{"x":2}}');
-    expect(JSON.stringify(filter(['__proto__.x']))).toBe('{"__proto__":{"x":2}}');
-    expect(filter(['*']).isAdmin).toBeUndefined();
+    for (const globs of [['*', '!isAdmin'], ['*'], ['__proto__'], ['*', '!*.isAdmin'], ['*.x']]) {
+      const result = filter(globs);
+      expect(Object.hasOwn(result, '__proto__')).toBe(false);
+      expect(result.isAdmin).toBeUndefined();
+      // copied, as code does, it sets no prototype either
+      expect(Object.assign({}, result).isAdmin).toBeUndefined();
+      expect({ ...result }.isAdmin).toBeUndefined();
+    }
+    expect(filter(['*'])).toEqual({ n: 1, a: {} });
+    expect(Object.hasOwn(notate(data()).clone().value, '__proto__')).toBe(false);
   });
 
   test('#filter() » strict: what should be emptied has to be there, if the list holds it', () => {

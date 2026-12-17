@@ -308,7 +308,7 @@ const isEnumerable = (object: object, key: string): boolean =>
 
 /** Gets the keys of an object's data, that the globs can reach. */
 function keysOf(object: object, globs: IParsedGlob[], depth: number): string[] {
-  if (!hasContent(object)) return Object.keys(object);
+  if (!hasContent(object)) return utils.dataKeys(object);
   const names = new Set(globs.map((g) => g.notes[depth]));
   return [...names].filter((n): n is string => typeof n === 'string' && isEnumerable(object, n));
 }

@@ -101,7 +101,7 @@ function has(value: any, notes: IGlob['notes'], level: number): boolean {
   const note = notes[level];
   const isList = Array.isArray(value);
   const isExact = !notes.slice(0, level).some(isWild);
-  const own = isList ? [...value.keys()] : Object.keys(value);
+  const own = isList ? [...value.keys()] : Object.keys(value).filter((k) => k !== '__proto__');
   if (isWild(note))
     return (note === INDEX) === isList && own.some((k) => has(value[k], notes, level + 1));
   if (typeof note === 'number' && !isList) return false;
@@ -209,7 +209,10 @@ export function expected(
       return value;
     }
 
-    const keys: Key[] = Array.isArray(value) ? [...value.keys()] : Object.keys(value);
+    // (a `__proto__` key is never copied)
+    const keys: Key[] = Array.isArray(value)
+      ? [...value.keys()]
+      : Object.keys(value).filter((k) => k !== '__proto__');
     const items = keys.map((key) => ({ key, got: build(value[key], [...path, key], isNamed) }));
     // a hidden property is only included by its exact path
     HIDDEN.filter(
