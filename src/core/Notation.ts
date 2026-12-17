@@ -239,8 +239,8 @@ export class Notation<
    *
    * Enumerable properties with types other than these (such as methods and
    * special objects) will be copied by reference. An instance of a custom class
-   * is copied as a plain object, unless it has a type tag. Non-enumerable
-   * properties will not be cloned.
+   * is copied as a plain object, unless its type tag names another type than
+   * `Object`. Non-enumerable properties will not be cloned.
    *
    * If you still need full clone support, you can use a library like lodash.
    * e.g. `Notation.create(_.cloneDeep(source))`

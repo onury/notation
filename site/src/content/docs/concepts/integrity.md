@@ -75,7 +75,7 @@ Notation.create({ x: 1 }).filter(['*', '!x']).value;
 ## Values That Aren't Plain Data
 
 Objects and arrays are copied, and an instance of a class becomes a plain object, unless
-it has a type tag (`Symbol.toStringTag`), as a `Decimal` does.
+its type tag (`Symbol.toStringTag`) names another type than `Object`, as a `Decimal`'s does.
 Anything else, such as an `Error`, a function, a `Map` or a `URL`, is put in the result
 as it is. There is no safe way to take something out of one, so `filter()` throws if a
 glob excludes a part of it:
@@ -90,6 +90,11 @@ Notation.create(data).filter(['*', '!error']).value;   // leave it all out
 Notation.create(data).filter(['id', 'error.message']).value;   // include a part of it
 // » { id: 1, error: { message: 'Wrong password: 1234' } }
 ```
+
+The same goes for a string, a buffer and a `String`: their items can be included by their
+indexes (`token[0]` over `{ token: 'secret' }` gives `{ token: ['s'] }`), but excluding one (`!token[0]`) throws.
+A method that every string or buffer has is not a part of one, so `!profile.link` is fine
+where `profile` is a string in one record and an object in the next.
 
 A property that isn't enumerable (the `message` of an error, the `name` of a function)
 isn't data, so a wildcard doesn't reach it: `error.message` does, `*.message` doesn't.

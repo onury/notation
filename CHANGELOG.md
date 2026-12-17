@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Changed
 - `filter()` throws if the source is an array and the list includes all (`*`) but excludes a property of an object, or vice versa. `['*', '!password']` on an array of objects returned everything, passwords included. Use `['[*]', '![*].password']` instead. (An empty array throws too, so you'll notice before there is data.)
-- `filter()` throws if the list excludes a part of a value that isn't plain data: an `Error`, a function, a `Map`, a `URL` and the like. It can't be taken out safely: a message is also in the `stack`, and a getter can't be removed. It used to be removed from the source too, or stay readable. Exclude the whole value (`!error`), or include only what is needed (`error.code`). A wildcard doesn't look into such a value (as in 3.0.5), so `!*.*` over a `Decimal` leaves it as it is; it does into plain data the value holds.
+- `filter()` throws if the list excludes a part of a value that isn't plain data: an `Error`, a function, a `Map`, a `URL`, a string, a buffer and the like. It can't be taken out safely: a message is also in the `stack`, and a getter can't be removed. It used to be removed from the source too, or stay readable. Exclude the whole value (`!error`), or include only what is needed (`error.code`). A wildcard doesn't look into such a value (as in 3.0.5), so `!*.*` over a `Decimal` leaves it as it is; it does into plain data the value holds.
 - A property that isn't enumerable, such as the message of an error, is only included by its exact path (`error.message`), and then what excludes it counts as for any other.
 - `filter()` is 7 times faster at taking a field out of a list of records: with `['[*]', '![*].user.password']`, 10,000 records take 24 ms instead of 170 ms (median, Node.js 24). Lists of globs with more wildcards gain more.
 
@@ -21,7 +21,8 @@ All notable changes to this project will be documented in this file. The format 
 - `filter()` and `merge()` check the source as it is, after `flatten()` has made an object of an array.
 - `filter()` honors the `preserveIndices` option.
 - A trailing wildcard after a quoted key with a line break in it (`['a\nb'].*`) is the same as the key alone.
-- `filter()` no longer reads a string as an array: `!a[0]` threw a `TypeError` if `a` was a string.
+- Excluding a character of a string (`!a[0]`) or an item of a buffer throws a `NotationError`, not a `TypeError`. A method every string or buffer has is not a part of one: `!a.link` leaves a string `a` as it is.
+- `filter()` and `clone()` no longer throw a `TypeError` for an object whose type tag is empty.
 - `filter()` no longer throws an integrity error for a glob that isn't in the list: `['p', '!*.*']` threw for `!p.*` if `p` was a string.
 
 ### Security
