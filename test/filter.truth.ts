@@ -91,16 +91,26 @@ const covers = (notes: (Key | symbol)[], path: Key[]): boolean =>
   notes.every((n, i) => n === path[i] || n === (typeof path[i] === 'number' ? INDEX : KEY));
 
 /** Whether there is something at the rest of the path, from the given level on. */
-function has(value: any, notes: IGlob['notes'], level: number): boolean {
+function has(source: any, notes: IGlob['notes'], level: number): boolean {
   if (level === notes.length) return true;
-  const isPrimitive = (typeof value !== 'object' || value === null) && typeof value !== 'function';
+  const isPrimitive =
+    (typeof source !== 'object' || source === null) && typeof source !== 'function';
   // `!x.*` for an `x` that is there, but can't be emptied
   const isEmptied = level === notes.length - 1 && isWild(notes[level]);
-  if (isEmptied && isPrimitive && !notes.slice(0, level).some(isWild)) return value != null;
-  if (isPrimitive) return false;
+  if (isEmptied && isPrimitive && !notes.slice(0, level).some(isWild)) return source != null;
+  const isText = typeof source === 'string';
+  if (isPrimitive && !isText) return false;
+  const value = isText ? Object(source) : source;
   const note = notes[level];
   const isList = Array.isArray(value);
   const isExact = !notes.slice(0, level).some(isWild);
+  // the characters of a text are its content: only its exact path is to them, and then
+  // to what can be read (`length`, `__proto__`) but a method of every text
+  if (isText) {
+    if (!isExact || isWild(note) || !((note as Key) in value)) return false;
+    const isPart = Object.hasOwn(value, note as Key) || typeof value[note as Key] !== 'function';
+    return isPart && has(value[note as Key], notes, level + 1);
+  }
   const own = isList ? [...value.keys()] : Object.keys(value).filter((k) => k !== '__proto__');
   // a wildcard doesn't look into an error or a function, only plain data
   const isPlain = isList || Object.prototype.toString.call(value) === '[object Object]';
@@ -202,6 +212,18 @@ export function expected(
         return empties[0] === KEY ? {} : [];
       }
     }
+    // a text is there as it is, or what its exact indexes include
+    if (typeof value === 'string') {
+      if (!isHeld) return text(value, path, isNamed, isExcluded, none);
+      // (but `!x.*` for it, above)
+      const isPart = (g: IGlob): boolean =>
+        isNamed(g) &&
+        g.notes.length > path.length &&
+        !(g.notes.length === path.length + 1 && isWild(g.notes[path.length])) &&
+        covers(g.notes.slice(0, path.length), path);
+      if (negated.some((g) => isPart(g) && has(value, g.notes, path.length))) throw new Mismatch();
+      return value;
+    }
     if (!isCollection && !isFunction) return isHeld ? value : none;
 
     // an error or a function is there as it is, or not at all
@@ -253,6 +275,57 @@ export function expected(
     });
     if (isHeld) result.length = index;
     return result;
+  };
+
+  /** What is held of a text that is not held as a whole: what its exact paths include. */
+  const text = (
+    value: string,
+    path: Key[],
+    isNamed: (g: IGlob) => boolean,
+    isExcluded: boolean,
+    none: symbol
+  ): any => {
+    const object = Object(value);
+    const notes = [...positives, ...negated]
+      .filter((g) => isNamed(g) && g.notes.length > path.length)
+      .filter((g) => !g.notes.slice(0, path.length + 1).some(isWild))
+      .filter((g) => covers(g.notes.slice(0, path.length), path))
+      .map((g) => g.notes[path.length] as Key);
+    const indexes = [...new Set(notes.filter((n): n is number => typeof n === 'number'))]
+      .filter((i) => i in object)
+      .sort((a, b) => a - b);
+    const names = [...new Set(notes.filter((n): n is string => typeof n === 'string'))].filter(
+      (n) => Object.keys(object).includes(n)
+    );
+    const isThere = (got: any): boolean => got !== NONE && (got !== REMOVED || !isExcluded);
+    // the items, as those of an array
+    const items = indexes.map((i) => ({ key: i, got: build(object[i], [...path, i], isNamed) }));
+    let held: any[] | undefined;
+    if (items.some(({ got }) => isThere(got))) {
+      held = [];
+      let shift = 0;
+      items.forEach(({ key, got }) => {
+        const isExcludedItem = negated.some(
+          (g) => g.notes.length === path.length + 1 && covers(g.notes, [...path, key])
+        );
+        if (got !== NONE && got !== REMOVED) held![key - shift] = got;
+        else if ((got === REMOVED || isExcludedItem) && !preserveIndices) shift++;
+      });
+    }
+    const props = names.map((n) => ({ key: n, got: build(object[n], [...path, n], isNamed) }));
+    let named: any;
+    if (props.some(({ got }) => isThere(got))) {
+      named = {};
+      props.forEach(({ key, got }) => {
+        if (got !== NONE && got !== REMOVED) named[key] = got;
+      });
+    }
+    if (!held || !named) return held ?? named ?? none;
+    const both: any = {};
+    held.forEach((got, i) => {
+      both[i] = got;
+    });
+    return Object.assign(both, named);
   };
   const isArray = Array.isArray(source);
   const result = build(source, []);

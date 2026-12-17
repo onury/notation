@@ -723,6 +723,58 @@ describe('Notation#filter()', () => {
       expect(() => filter(data, '*', '!b[0]')).toThrow(refused);
     });
 
+    test('an item of a buffer or a text is read by its index alone', () => {
+      // not by its iterator, which a class can have its own of
+      class Leaky extends Uint8Array {
+        *[Symbol.iterator](): ArrayIterator<number> {
+          yield 9;
+        }
+      }
+      expect(filter({ b: new Leaky([7]) }, 'b[0]')).toEqual({ b: [7] });
+      // nor by walking it: this one is 4 GB long
+      const huge = { [Symbol.toStringTag]: 'String', length: 2 ** 32, 0: 'x' };
+      expect(filter({ h: huge }, 'h[0]')).toEqual({ h: ['x'] });
+      // so a character is a UTF-16 unit, as `s[2]` reads it
+      expect(filter({ s: new String('😀ab') }, 's[0]', 's[2]')).toEqual({
+        s: ['\ud83d', undefined, 'a']
+      });
+    });
+
+    test('other globs for a buffer leave its included items in, and its properties are kept with them', () => {
+      const data = (): any => ({ v: new Uint8Array([10, 20, 30]) });
+      for (const other of ['!v.foo', 'v.foo', 'v.length', '!v.*', '!*.*']) {
+        expect(filter(data(), 'v[1]', other), other).toEqual({ v: [undefined, 20] });
+      }
+      const named = { v: Object.assign(new Uint8Array([10]), { foo: 'bar' }) };
+      expect(filter(named, 'v[0]', 'v.foo')).toEqual({ v: { 0: 10, foo: 'bar' } });
+      // what is removed leaves no hole, as in an array
+      expect(filter(data(), 'v[0]', 'v[2]', '!v[1]')).toEqual({ v: [10, 30] });
+    });
+
+    test('an index after a wildcard does not look into a buffer or a text', () => {
+      expect(filter({ v: new Uint8Array([1]) }, '*[0]')).toEqual({});
+      expect(filter({ x: { w: new String('a') } }, '*.w[0]')).toEqual({});
+      expect(filter({ v: [new Uint8Array([1])] }, 'v[*][0]')).toEqual({});
+      expect(filter({ v: new Uint8Array([1]) }, '*["0"]')).toEqual({});
+      // into an array, it does
+      expect(filter({ v: [[1, 2]] }, 'v[*][0]')).toEqual({ v: [[1]] });
+    });
+
+    test('a method that every buffer has is not a part of this one, but a getter is', () => {
+      const v = Buffer.from('x');
+      expect(filter({ v }, '*', '!v.map', '!v.toString').v).toBe(v);
+      // the pool it's in, with other buffers
+      expect(() => filter({ v }, '*', '!v.buffer')).toThrow(refused);
+    });
+
+    test('the arguments of a call are its items', () => {
+      const args = (function (..._: unknown[]) {
+        return arguments;
+      })('a', 'b');
+      expect(filter({ args }, 'args[1]')).toEqual({ args: [undefined, 'b'] });
+      expect(() => filter({ args }, '*', '!args[0]')).toThrow(refused);
+    });
+
     test('a date or a regular expression is copied, without what it was given', () => {
       const d = Object.assign(new Date(0), { secret: 1 });
       const r = Object.assign(/a/g, { secret: 1 });
@@ -772,11 +824,24 @@ describe('Notation#filter()', () => {
     expect(filter(['o.hidden', '!o'], true)).toEqual({});
   });
 
-  test('#filter() » a string is not an array', () => {
+  test('#filter() » the characters of a string are its items, as those of a `String`', () => {
     const filter = (globs: string[]) => notate({ a: 'secret' }).filter(globs).value;
-    expect(filter(['*', '!a[0]'])).toEqual({ a: 'secret' });
-    expect(filter(['*', '!a.length'])).toEqual({ a: 'secret' });
-    expect(filter(['a[0]'])).toEqual({});
+    expect(filter(['a[0]'])).toEqual({ a: ['s'] });
+    expect(filter(['a[1]', 'a[9]'])).toEqual({ a: [undefined, 'e'] });
+    expect(filter(['a[0][0]'])).toEqual({ a: [['s']] });
+    expect(filter(['a.length'])).toEqual({ a: { length: 6 } });
+    expect(filter(['*[0]', 'a.at'])).toEqual({});
+    // and a part of it can't be taken out
+    const refused =
+      /^Integrity failed for glob '.+'. Cannot exclude a part of a value which has a type of 'string'/;
+    expect(() => filter(['*', '!a[0]'])).toThrow(refused);
+    expect(() => filter(['a', '!a.length'])).toThrow(refused);
+    // a method every string has is not a part of this one: the value can be a string in
+    // one record and an object in the next
+    expect(filter(['*', '!a.link', '!a.at', '!a[9]', '!*[0]', '!*.length'])).toEqual({
+      a: 'secret'
+    });
+    expect(() => filter(['*', '!a.*'])).toThrow("Cannot set empty object for 'a'");
   });
 
   test('#filter() » `preserveIndices`', () => {

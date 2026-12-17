@@ -116,15 +116,21 @@ export function pick(
   ): unknown | typeof NONE | typeof REMOVED {
     const none = decision.isIncluded ? REMOVED : NONE;
     if (!decision.isHeld && !deeper.some((g) => !g.isNegated)) return none;
+    if (!decision.isHeld && hasContent(value))
+      return pickContent(value, deeper, depth, decision) ?? none;
     const kind = kindOf(value);
-    if (decision.isHeld && kind === 'other') return refuseParts(value as object, deeper, depth);
+    if (decision.isHeld && kind === 'other') return refuseParts(value, deeper, depth);
+    // a text is held as it is too. (`!x.*` for it is an integrity error, below)
+    if (decision.isHeld && typeof value === 'string') {
+      return refuseParts(
+        value,
+        deeper.filter((g) => !isTrailing(g, depth)),
+        depth
+      );
+    }
     if (deeper.length > 0 && kind !== 'whole') {
-      // items of a buffer or a text, by their indexes, are a list
-      const isByIndex = deeper.every((g) => typeof g.notes[depth] === 'number');
-      const isItems = isByIndex && hasContent(value as object);
-      const list = isItems ? Array.from(value as ArrayLike<unknown>) : value;
-      const result = Array.isArray(list)
-        ? pickItems(list, deeper, depth, decision)
+      const result = Array.isArray(value)
+        ? pickItems(value, deeper, depth, decision)
         : pickProps(value as UnknownObject, deeper, depth, decision);
       return result ?? none;
     }
@@ -132,15 +138,49 @@ export function pick(
   }
 
   /**
-   * Gets an object that is not cloned as it is. It's the source's own, and there is
-   * more to it than its properties (a getter of its class, the text in the stack of an
-   * error), so there is no safe way to take something out of it.
+   * Gets what is held of a buffer or a text, a part of which is included. Its items are
+   * read by the indexes the globs name by their exact path, one by one: never by walking
+   * it, which takes as long as it is long, and runs whatever iterator it has. When a
+   * glob also includes a property by its name, it's an object that has both.
    */
-  function refuseParts(object: object, deeper: IParsedGlob[], depth: number): object {
-    const g = deeper.find((glob) => glob.isNegated && reaches(object, glob, depth));
-    if (!g) return object;
+  function pickContent(
+    value: unknown,
+    deeper: IParsedGlob[],
+    depth: number,
+    decision: IDecision
+  ): Collection | undefined {
+    const object = Object(value) as UnknownObject;
+    const byIndex = deeper.filter((g) => typeof g.notes[depth] === 'number');
+    const list: unknown[] = [];
+    byIndex.forEach((g) => {
+      const index = g.notes[depth] as number;
+      if (isExactTo(g, depth) && index in object) list[index] = object[index];
+    });
+    const items = pickItems(list, byIndex, depth, decision);
+    const byName = deeper.filter((g) => typeof g.notes[depth] !== 'number');
+    const props = pickProps(object, byName, depth, decision);
+    if (!items || !props) return items ?? props;
+    const result: UnknownObject = {};
+    items.forEach((item, index) => {
+      result[index] = item;
+    });
+    Object.keys(props).forEach((key) => {
+      utils.setOwn(result, key, props[key]);
+    });
+    return result;
+  }
+
+  /**
+   * Gets a value that is not cloned as it is. An object is the source's own, and there
+   * is more to it than its properties (a getter of its class, the text in the stack of
+   * an error); a text can't be changed. So there is no safe way to take something out
+   * of it.
+   */
+  function refuseParts(value: unknown, deeper: IParsedGlob[], depth: number): unknown {
+    const g = deeper.find((glob) => glob.isNegated && reaches(value, glob, depth));
+    if (!g) return value;
     throw new NotationError(
-      `Integrity failed for glob '${g.glob}'. Cannot exclude a part of a value which has a type of '${utils.type(object)}'. Exclude it all, or include only the parts of it that are needed.`
+      `Integrity failed for glob '${g.glob}'. Cannot exclude a part of a value which has a type of '${utils.type(value)}'. Exclude it all, or include only the parts of it that are needed.`
     );
   }
 
@@ -307,17 +347,27 @@ function kindOf(value: unknown): 'plain' | 'whole' | 'other' {
   return type === 'object' || type === 'array' ? 'plain' : 'other';
 }
 
-/** Whether the keys of the object are its content: the bytes of a buffer, or a text. */
-const hasContent = (object: object): boolean =>
-  ArrayBuffer.isView(object) || utils.type(object) === 'string';
+/**
+ * Whether the indexes of the value are its content: the bytes of a buffer, the
+ * characters of a text, the arguments of a call.
+ */
+const hasContent = (value: unknown): boolean => {
+  if (typeof value === 'string') return true;
+  if (Object(value) !== value) return false;
+  const type = utils.type(value);
+  return ArrayBuffer.isView(value) || type === 'string' || type === 'arguments';
+};
 
 const isEnumerable = (object: object, key: string): boolean =>
   Object.prototype.propertyIsEnumerable.call(object, key);
 
-/** Gets the keys of an object's data, that the globs can reach. */
+/**
+ * Gets the keys of an object's data, that the globs can reach. Those of a buffer or a
+ * text are its content, so only the ones a glob names by its exact path.
+ */
 function keysOf(object: object, globs: IParsedGlob[], depth: number): string[] {
   if (!hasContent(object)) return utils.dataKeys(object);
-  const names = new Set(globs.map((g) => g.notes[depth]));
+  const names = new Set(globs.filter((g) => isExactTo(g, depth)).map((g) => g.notes[depth]));
   return [...names].filter((n): n is string => typeof n === 'string' && isEnumerable(object, n));
 }
 
@@ -343,8 +393,9 @@ function reaches(value: unknown, g: IParsedGlob, depth: number): boolean {
   // `!x.*` for an `x` that can't be emptied (an integrity error elsewhere)
   const isEmptying = depth === g.notes.length - 1 && isWildcard(g.notes[depth]);
   if (isEmptying && isExact(g) && Object(value) !== value) return utils.isset(value);
-  if (Object(value) !== value) return false;
-  const object = value as UnknownObject;
+  // the characters of a text are its content
+  const object = (typeof value === 'string' ? Object(value) : value) as UnknownObject;
+  if (Object(object) !== object) return false;
   const note = g.notes[depth];
   const isIn = (key: Key): boolean => reaches(object[key], g, depth + 1);
   // a wildcard doesn't look into what isn't plain data, as a `Decimal` or a `Map`
@@ -357,7 +408,17 @@ function reaches(value: unknown, g: IParsedGlob, depth: number): boolean {
   if (typeof key === 'number' && !Array.isArray(object) && !hasContent(object)) return false;
   // and the indexes of a buffer are its content, which no wildcard is for
   if (!isNamed && hasContent(object) && /^\d+$/.test(String(key))) return false;
-  return (isNamed ? key in object : isEnumerable(object, String(key))) && isIn(key);
+  return (isNamed ? isPartOf(object, key) : isEnumerable(object, String(key))) && isIn(key);
+}
+
+/**
+ * Whether the object has something at the key that can be read, inherited or not. Of a
+ * buffer or a text, that's not a method it has as every other one does: excluding
+ * `x.link` is fine where `x` is a text in one record and an object in the next.
+ */
+function isPartOf(object: UnknownObject, key: Key): boolean {
+  if (!(key in object)) return false;
+  return !hasContent(object) || Object.hasOwn(object, key) || typeof object[key] !== 'function';
 }
 
 function integrityError(g: IParsedGlob, expected: string, type: string): NotationError {
