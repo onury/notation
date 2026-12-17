@@ -719,7 +719,7 @@ describe('Notation#filter()', () => {
       const data = { b: new Uint8Array([7, 8]), s: new String('ab') };
       expect(filter(data, 'b[0]', 's[0]')).toEqual({ b: [7], s: ['a'] });
       expect(filter(data, 'b[1]')).toEqual({ b: [undefined, 8] });
-      expect(filter(data, 'b[*]')).toEqual({ b: [7, 8] });
+      expect(filter(data, 'b[*]').b).toBe(data.b); // all of it
       expect(() => filter(data, '*', '!b[0]')).toThrow(refused);
     });
 

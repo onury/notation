@@ -120,7 +120,9 @@ export function pick(
     if (decision.isHeld && kind === 'other') return refuseParts(value as object, deeper, depth);
     if (deeper.length > 0 && kind !== 'whole') {
       // items of a buffer or a text, by their indexes, are a list
-      const list = hasContent(value as object) ? Array.from(value as ArrayLike<unknown>) : value;
+      const isByIndex = deeper.every((g) => typeof g.notes[depth] === 'number');
+      const isItems = isByIndex && hasContent(value as object);
+      const list = isItems ? Array.from(value as ArrayLike<unknown>) : value;
       const result = Array.isArray(list)
         ? pickItems(list, deeper, depth, decision)
         : pickProps(value as UnknownObject, deeper, depth, decision);
