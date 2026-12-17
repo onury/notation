@@ -555,6 +555,100 @@ describe('Notation#filter()', () => {
     expect(error.config.url).toBe('u');
   });
 
+  test("#filter() » what is left of an excluded object is never the source's own", () => {
+    const inner = Object.assign(new Error('db password'), { code: 'E1' });
+    const err = Object.assign(new Error('top'), { inner });
+    const filter = (data: any, globs: string[]): any => notate(data).filter(globs).value;
+
+    const { inner: left } = filter({ err }, ['*', '!err.inner', 'err.inner.code']).err;
+    expect(left).toEqual({ code: 'E1' });
+    expect(left).not.toBeInstanceOf(Error);
+    expect(left.message).toBeUndefined();
+
+    class User {
+      id = 1;
+      get hash(): string {
+        return 'secret';
+      }
+    }
+    const e = Object.assign(new Error('x'), { user: new User(), cfg: { [Symbol('s')]: 1 } });
+    const only = filter({ e }, ['*', '!e.user', 'e.user.id']).e.user;
+    expect(only).toEqual({ id: 1 });
+    expect(only.hash).toBeUndefined();
+    const { cfg } = filter({ e }, ['*', '!e.cfg.*']).e;
+    expect(Reflect.ownKeys(cfg)).toEqual([]);
+    expect(
+      filter({ e: Object.assign(new Error('x'), { cfg: null }) }, ['*', '!e.cfg.*']).e.cfg
+    ).toEqual({});
+  });
+
+  test('#filter() » an error is copied as a real one, and can be filtered again', () => {
+    const e = Object.assign(new TypeError('no', { cause: 'c' }), {
+      config: { token: 't', url: 'u' }
+    });
+    const once = notate({ e }).filter(['*', '!e.config.token']).value as any;
+    const twice = notate(once).filter(['*', '!e.config.url']).value as any;
+    for (const copy of [once.e, twice.e]) {
+      expect(copy).not.toBe(e);
+      expect(copy).toBeInstanceOf(TypeError);
+      expect(Object.prototype.toString.call(copy)).toBe('[object Error]');
+      expect([copy.message, copy.cause, copy.stack]).toEqual(['no', 'c', e.stack]);
+    }
+    expect(twice.e.config).toEqual({});
+    const bare = new Error('x');
+    const { b } = notate({ b: bare }).filter(['*', '!b.stack']).value as any;
+    expect(b.stack).toBeUndefined();
+    expect(b.message).toBe('x');
+    delete bare.stack;
+    const copy = (notate({ b: Object.assign(bare, { x: 1 }) }).filter(['*', '!b.x']).value as any)
+      .b;
+    expect(Object.hasOwn(copy, 'stack')).toBe(false);
+  });
+
+  test('#filter() » an instance of a class with a type tag becomes a plain object, as any instance', () => {
+    class Tagged {
+      a = 1;
+      secret = 2;
+      get [Symbol.toStringTag](): string {
+        return 'Tagged';
+      }
+    }
+    const t = new Tagged();
+    expect((notate({ t }).filter(['*', '!t.x']).value as any).t).toBe(t);
+    const result = (notate({ t }).filter(['*', '!*.secret']).value as any).t;
+    expect(result).toEqual({ a: 1 });
+    expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+    expect(t.secret).toBe(2);
+  });
+
+  test('#filter() » nothing can be excluded from a value that can not be copied', () => {
+    const secret = { secret: 1, ok: 2 };
+    const values = {
+      map: new Map(),
+      fn: () => 1,
+      promise: Promise.resolve(),
+      bytes: new Uint8Array([1]),
+      text: new String('ab')
+    };
+    Object.entries(values).forEach(([key, v]) => {
+      const data = { [key]: Object.assign(v, secret) };
+      const filter = (globs: string[]): any => notate(data).filter(globs).value;
+      for (const globs of [
+        ['*', `!${key}.secret`],
+        ['*', '!*.secret']
+      ]) {
+        expect(() => filter(globs)).toThrow(
+          /^Integrity failed. Cannot exclude 'secret' from a value which has a type of '\w+'.$/
+        );
+      }
+      // it's there as a whole, not at all, or in part as a plain object
+      expect(filter(['*', `!${key}.other`])[key]).toBe(v);
+      expect(filter(['*', '!*.*'])[key]).toBe(v);
+      expect(filter(['*', `!${key}`])).toEqual({});
+      expect(filter([`${key}.ok`])).toEqual({ [key]: { ok: 2 } });
+    });
+  });
+
   test('#filter() » what has no properties of its own to look into is kept as a whole', () => {
     const bytes = new Uint8Array([1, 2]);
     const map = new Map([['a', 1]]);
@@ -606,6 +700,11 @@ describe('Notation#filter()', () => {
     expect(() => filter({ p: {} }, ['p', '!p[*]'])).toThrow("Cannot set empty array for 'p'");
     // what is held of `p` is a part that can't be in an array
     expect(filter({ p: { x: 1 } }, ['p.x', '!p[*]'])).toEqual({ p: { x: 1 } });
+    // `!p.*` adds nothing to `!*.*`, strict or not
+    expect(filter({ p: [1] }, ['*', '!*.*', '!p.*'])).toEqual({ p: [1] });
+    expect(filter({ p: [1] }, ['*', '!*.*', '!p.*'], true)).toEqual({ p: [1] });
+    expect(filter({}, ['*', '!p', '!p.x.*'], true)).toEqual({});
+    expect(filter({}, ['a', '!p.x.*'], true)).toEqual({});
     expect(() => filter({ p: 's' }, ['*', '!*.*'], true)).toThrow('Integrity failed');
     expect(filter({ p: {}, q: [1] }, ['*', '!*.*'], true)).toEqual({ p: {}, q: [1] });
     expect(() => filter({ p: {} }, ['*', '!p.x.*'], true)).toThrow("type of 'undefined'");

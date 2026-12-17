@@ -32,6 +32,9 @@ Notation.create(users).filter(['[*]', '![*].password']).value;
 // » [{ id: 1 }]
 ```
 
+This is about a list that starts from the whole source (`*` or `[*]`). One that only
+names what to include, e.g. `['id', '!password']`, finds nothing in an array.
+
 ## Glob vs. Value Integrity
 
 A negated glob with a trailing wildcard (`!x.*`) means *empty `x`'s contents but
@@ -57,6 +60,12 @@ outright, drop the trailing wildcard:
 Notation.create({ x: 1 }).filter(['*', '!x']).value;
 // » {}
 ```
+
+## Values That Can't Be Copied
+
+`filter()` never changes the source, so to exclude something from a value it has to
+make a copy of it. It can for objects, arrays and errors. It throws if a glob excludes
+a property of something else, such as a function, a `Map` or a buffer.
 
 :::tip
 Reach for `!x` to **remove** a property, and `!x.*` to **empty** it. Mixing them

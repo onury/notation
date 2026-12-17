@@ -60,8 +60,8 @@ excludes.
 
 ## `NotationError`
 
-All thrown errors are instances of `NotationError` (a subclass of `Error`), so
-you can target them specifically:
+All errors thrown for a notation, a glob or a value that doesn't fit it are instances
+of `NotationError` (a subclass of `Error`), so you can target them specifically:
 
 ```js
 import { Notation, NotationError } from 'notation';

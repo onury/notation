@@ -4,24 +4,24 @@ All notable changes to this project will be documented in this file. The format 
 
 ## Unreleased
 
+### Changed
+- `filter()` throws if the source is an array and the list includes all (`*`) but excludes a property of an object, or vice versa. `['*', '!password']` on an array of objects returned everything, passwords included. Use `['[*]', '![*].password']` instead.
+- `filter()` is 8 times faster at taking a field out of a list of records: with `['[*]', '![*].user.password']`, 10,000 records take 22 ms instead of 174 ms (median, Node.js 24). Lists of globs with more wildcards gain more.
+
 ### Fixed
 - `filter()` builds its result in one pass over the source, taking only what the globs hold. It used to copy the source, then remove from the copy, which caused most of the below.
 - `filter()` no longer lets an excluded value be read through a `__proto__` key in the source (as `JSON.parse()` can make). With `['*', '!isAdmin']`, filtering `{"__proto__": {"isAdmin": true}}` gave an object whose `isAdmin` was `true`. Such a key is now copied as any other; also by `clone()`, `set()`, `merge()`, `expand()` and `flatten()`.
-- `filter()` no longer changes the source when there is an object in it that isn't cloned, such as an `Error`: `!error.config` deleted `config` from the source's own error. The result now has a copy of it, without `config`.
+- `filter()` no longer changes the source when there is an object in it that isn't cloned. `!error.config` deleted `config` from the source's own `Error`; the result now has a copy of the error without it. Types that can't be copied (a function, a `Map`, a buffer) are still shared with the source, and `filter()` throws if a glob excludes a property of one.
 - A wildcard glob now matches a value that is an empty object or array. `['*', '!*.x']` left `x` in if it was `{}` or `[]`, and `['*.x']` left it out.
 - A negated wildcard glob now reaches under any key. It missed a key that holds both `']` and `"]`.
-- A glob with an apostrophe in a quoted key after a wildcard (`!*["it's"]`) works. It threw, or matched nothing. This goes for `hasMagic()`, `toRegExp()` and the `regexp` getter too.
+- A glob with an apostrophe in a quoted key after a wildcard (`!*["it's"]`) works. It threw, or matched nothing. This goes for `hasMagic()`, `compare()`, `sort()`, `toRegExp()` and the `regexp` getter too.
 - In restrictive mode, an excluded object no longer leaves its keys behind. `['*', '*.*.id', '!secret']` returned `secret` with empty objects in it (since 3.0.5).
 - `filter()` honors the `preserveIndices` option.
 - `filter()` no longer reads a string as an array: `!a[0]` threw a `TypeError` if `a` was a string.
 - `filter()` no longer throws an integrity error for a glob that isn't in the list: `['p', '!*.*']` threw for `!p.*` if `p` was a string.
 
-### Changed
-- `filter()` is 8 times faster at taking a field out of a list of records: with `['[*]', '![*].user.password']`, 10,000 records take 22 ms instead of 174 ms (median, Node.js 24). Lists of globs with more wildcards gain more.
-- `filter()` throws if the source is an array and the list excludes a property of an object, or vice versa. `['*', '!password']` on an array of objects returned everything, passwords included. Use `['[*]', '![*].password']` instead.
-
 ### Security
-- If you use `filter()` to strip data that others can shape (e.g. a request body), upgrade: most of the cases above returned a value that a negated glob excludes. All but the one in restrictive mode are in every earlier 3.x version.
+- If you use `filter()` to strip data that others can shape (e.g. a request body), upgrade: several of the cases above returned a value that a negated glob excludes. Except for the one in restrictive mode, they are in earlier versions too, 2.x included.
 
 ## 3.0.5 (2026-12-17)
 

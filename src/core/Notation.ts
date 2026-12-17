@@ -723,8 +723,9 @@ export class Notation<
    * the source object. See `NotationGlob` class for more information.
    *
    * The source is never changed. An object of any other type than the ones
-   * `#clone()` copies (e.g. an `Error`) is shared with it as is; if a glob
-   * excludes something in it, the result gets a copy without that.
+   * `#clone()` copies (e.g. an `Error` or a `Map`) is shared with it as is. If
+   * a glob excludes something in an error, the result gets a copy without that.
+   * From a type that can't be copied, nothing can be excluded; this throws.
    *
    * @param globList - Glob notation list to be processed.
    * @param [options] - Filter options.
@@ -733,8 +734,9 @@ export class Notation<
    * value, call `.value` property on the instance.
    *
    * @throws {NotationError} - If any glob is invalid; if the globs exclude
-   * something from an object while the source is an array, or vice versa; or
-   * if a value that should be emptied (e.g. `!x.*`) is not an object or array.
+   * something from an object while the source is an array, or vice versa; if a
+   * value that should be emptied (e.g. `!x.*`) is not an object or array; or if
+   * something is excluded from a value that can't be copied.
    *
    * @example
    * const car = { brand: "Ford", model: { name: "Mustang", year: 1970 } };
@@ -749,11 +751,7 @@ export class Notation<
     const strict = Boolean(this.options.strict);
     const preserveIndices = Boolean(this.options.preserveIndices);
     const restrictive = Boolean(options?.restrictive);
-    // in strict mode, a glob that should empty a value throws if there is no such value.
-    // normalizing leaves out the redundant ones first.
-    const globs = NotationGlob._parse(
-      strict ? NotationGlob.normalize(globList, restrictive) : globList
-    );
+    const globs = NotationGlob._parse(globList);
 
     // `*` and `[*]` both stand for the whole source, be it an object or an array. but
     // then, what is excluded from it should be something that the source can have.

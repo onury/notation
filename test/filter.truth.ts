@@ -15,19 +15,26 @@ export interface IGlob {
 }
 
 const KEYS = ['a', 'b', "it's", 'a"]b', "x'].y", '', '__proto__', 'a/b', '1', '*'];
+/** Of an error: not enumerable. */
+const HIDDEN = 'hidden';
 const VALUES = [1, 's', null, undefined, false];
 
 type Random = () => number;
 const pick = <T>(random: Random, list: T[]): T => list[(random() * list.length) | 0];
 
-/** A random value: an object, an array (either may be empty) or a primitive. */
+/** A random value: an object, an array, an error (each may be empty) or a primitive. */
 export function data(random: Random, depth: number, isRoot = true): any {
   const r = isRoot ? 0.5 + random() / 2 : random();
   if (depth === 0 || r < 0.25) return pick(random, VALUES);
   if (r < 0.5 || (isRoot && r > 0.9)) {
     return Array.from({ length: (random() * 4) | 0 }, () => data(random, depth - 1, false));
   }
-  const object = {};
+  const isError = !isRoot && random() < 0.2;
+  const object = isError ? new TypeError('message') : {};
+  if (isError && random() < 0.6) {
+    const value = data(random, depth - 1, false);
+    Object.defineProperty(object, HIDDEN, { value, configurable: true, writable: true });
+  }
   Array.from({ length: (random() * 4) | 0 }, () => pick(random, KEYS)).forEach((key) => {
     const value = data(random, depth - 1, false);
     Object.defineProperty(object, key, {
@@ -54,7 +61,8 @@ function write(random: Random, note: Key | symbol, isFirst: boolean): string {
 
 /** A random list of up to 5 globs. */
 export function globs(random: Random, isForArray: boolean): IGlob[] {
-  const key = (): Key | symbol => (random() < 0.3 ? KEY : pick(random, KEYS));
+  const key = (): Key | symbol =>
+    random() < 0.3 ? KEY : random() < 0.1 ? HIDDEN : pick(random, KEYS);
   const index = (): Key | symbol => (random() < 0.4 ? INDEX : (random() * 3) | 0);
   const glob = (): IGlob => {
     const notes = Array.from({ length: 1 + ((random() * 3) | 0) }, (_, i) =>
@@ -70,6 +78,7 @@ export function globs(random: Random, isForArray: boolean): IGlob[] {
   return random() < 0.5 ? [all, ...list] : list;
 }
 
+const rootNote = (source: any): symbol => (Array.isArray(source) ? INDEX : KEY);
 const isWild = (note: Key | symbol): boolean => typeof note === 'symbol';
 const covers = (notes: (Key | symbol)[], path: Key[]): boolean =>
   notes.length <= path.length &&
@@ -84,7 +93,34 @@ export class Mismatch extends Error {}
 /** Thrown when the rules allow more than one result. */
 export class Ambiguous extends Error {}
 
-export function expected(source: any, globList: IGlob[], restrictive: boolean): any {
+/** What a value is made of, as data: an error with its type, message and own properties. */
+export function describe(value: any): any {
+  if (typeof value !== 'object' || value === null) return value;
+  if (Array.isArray(value)) {
+    const copy: any[] = [];
+    copy.length = value.length;
+    value.forEach((item, i) => {
+      copy[i] = describe(item);
+    });
+    return copy;
+  }
+  const props = Object.getOwnPropertyNames(value)
+    .filter((key) => !(value instanceof Error) || (key !== 'stack' && key !== 'message'))
+    .map((key) => {
+      const { enumerable } = Object.getOwnPropertyDescriptor(value, key)!;
+      return [key, enumerable ? describe(value[key]) : { hidden: describe(value[key]) }];
+    })
+    .sort(([a], [b]) => (a < b ? -1 : 1));
+  const type = value instanceof Error ? [value.constructor.name, value.message, !!value.stack] : [];
+  return { type: [Object.prototype.toString.call(value), ...type], props };
+}
+
+export function expected(
+  source: any,
+  globList: IGlob[],
+  restrictive: boolean,
+  preserveIndices: boolean
+): any {
   // trailing wildcards say nothing more on a glob that is not negated
   const list = globList.map((g) => {
     const notes = g.notes.slice();
@@ -101,20 +137,32 @@ export function expected(source: any, globList: IGlob[], restrictive: boolean): 
     g.notes.length * 100 - g.notes.filter(isWild).length * 10 + (g.isNegated ? 0 : 1);
   const best = (globs: IGlob[]): number => Math.max(-1, ...globs.map(rank));
 
-  const build = (value: any, path: Key[]): any => {
-    const plus = positives.filter((g) => covers(g.notes, path));
-    const minus = negated.filter((g) => covers(g.notes, path));
+  const build = (value: any, path: Key[], isNamed = (_g: IGlob) => true): any => {
+    const plus = positives.filter((g) => covers(g.notes, path) && isNamed(g));
+    const minus = negated.filter((g) => covers(g.notes, path) && isNamed(g));
     const isExcluded = minus.length > 0 && (restrictive || best(minus) > best(plus));
-    const isHeld = plus.length > 0 && !isExcluded;
+    // a lone wildcard is the whole source
+    const isAll = path.length === 0 && positives.some((g) => isSame(g.notes, [rootNote(source)]));
+    const isHeld = isAll || (plus.length > 0 && !isExcluded);
     const none = plus.length > 0 ? REMOVED : NONE;
     const isCollection = typeof value === 'object' && value !== null;
+    const isError = value instanceof Error;
 
     if (isHeld) {
       // `!x.*` where `x` is neither an object nor nothing
-      const type = Array.isArray(value) ? INDEX : isCollection ? KEY : undefined;
+      const type = Array.isArray(value) ? INDEX : isCollection && !isError ? KEY : undefined;
       const empties = negated
         .filter((g) => g.notes.length === path.length + 1 && covers(g.notes.slice(0, -1), path))
+        .filter(isNamed)
         .filter((g) => !g.notes.slice(0, -1).some(isWild))
+        // unless `!*.*` already says it, which is only for the values it can be for
+        .filter((g) => {
+          const isLooser = (n: IGlob): boolean =>
+            n.notes.length === g.notes.length &&
+            n.notes[path.length] === g.notes[path.length] &&
+            covers(n.notes.slice(0, -1), path);
+          return !negated.some((n) => n.notes.slice(0, -1).some(isWild) && isLooser(n));
+        })
         .map((g) => g.notes[path.length])
         .filter((last) => isWild(last) && last !== type);
       if (empties.length > 0) {
@@ -127,21 +175,41 @@ export function expected(source: any, globList: IGlob[], restrictive: boolean): 
     if (!isCollection) return isHeld ? value : none;
 
     const keys: Key[] = Array.isArray(value) ? [...value.keys()] : Object.keys(value);
-    const items = keys.map((key) => ({ key, got: build(value[key], [...path, key]) }));
+    const items = keys.map((key) => ({ key, got: build(value[key], [...path, key], isNamed) }));
+    // a hidden property is only reached by its name. it's a part of the error, but not
+    // of an object made of some of its properties; unless asked for.
+    const ownHidden = isError && Object.hasOwn(value, HIDDEN);
+    const isNamedHere = (g: IGlob): boolean =>
+      isNamed(g) && (g.notes.length <= path.length || g.notes[path.length] === HIDDEN);
+    const isAsked = positives.some(
+      (g) =>
+        g.notes.length > path.length &&
+        covers(g.notes.slice(0, path.length), path) &&
+        isNamedHere(g)
+    );
+    if (ownHidden && (isHeld || isAsked)) {
+      items.push({ key: HIDDEN, got: build(value[HIDDEN], [...path, HIDDEN], isNamedHere) });
+    }
     const isThere = items.some(({ got }) => got !== NONE && (got !== REMOVED || !isExcluded));
     if (!isHeld && !isThere) return none;
     if (!Array.isArray(value)) {
+      const result = isError && isHeld ? new TypeError(value.message) : {};
       const entries = items.filter(({ got }) => got !== NONE && got !== REMOVED);
-      return Object.fromEntries(entries.map(({ key, got }) => [key, got]));
+      entries.forEach(({ key, got }) => {
+        const enumerable = !(isError && isHeld && key === HIDDEN);
+        Object.defineProperty(result, key, { value: got, enumerable });
+      });
+      return result;
     }
     // what is removed leaves no hole, what is not asked for does (unless it's the last)
     const result: any[] = [];
     let index = 0;
     items.forEach(({ got }) => {
-      if (got === REMOVED) return;
-      if (got !== NONE) result[index] = got;
+      if (got === REMOVED && !preserveIndices) return;
+      if (got !== NONE && got !== REMOVED) result[index] = got;
       index++;
     });
+    if (isHeld) result.length = index;
     return result;
   };
   const isArray = Array.isArray(source);

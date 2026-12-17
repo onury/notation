@@ -171,31 +171,41 @@ describe('what a glob list holds', () => {
     expect(count.fullUnion / count.lists).toBeGreaterThan(0.97);
   });
 
-  test('filter() over random data with any key, empty values and nulls', () => {
+  test('filter() over random data: any key, empty values, nulls, errors and hidden properties', () => {
     let mismatches = 0;
-    for (let seed = 1; seed <= 4000; seed++) {
+    for (let seed = 1; seed <= 5000; seed++) {
       const random = rng(seed * 104729);
       const data = truth.data(random, 3);
       const list = truth.globs(random, Array.isArray(data));
       const text = list.map((g) => g.text);
-      const label = `${seed}: ${JSON.stringify(data)} ${JSON.stringify(text)}`;
-      const before = structuredClone(data);
-      [false, true].forEach((restrictive) => {
-        let expected: any;
-        try {
-          expected = truth.expected(data, list, restrictive);
-        } catch (error) {
-          if (error instanceof truth.Ambiguous) return;
-          if (!(error instanceof truth.Mismatch)) throw error;
-          mismatches++;
-          expect(() => filter(data, text, restrictive), label).toThrow('Integrity failed for glob');
-          return;
-        }
-        const result = filter(data, text, restrictive);
-        expect(result, label).toStrictEqual(expected);
-        expect(Object.getPrototypeOf(result), label).toBe(Object.getPrototypeOf(data));
-      });
-      expect(data, label).toStrictEqual(before);
+      const restrictive = random() < 0.4;
+      const preserveIndices = random() < 0.3;
+      const run = (strict: boolean): any =>
+        Notation.create(data, { strict, preserveIndices }).filter(text, { restrictive }).value;
+      const before = truth.describe(data);
+      const label = JSON.stringify({ seed, text, restrictive, preserveIndices, before });
+      let expected: any;
+      try {
+        expected = truth.expected(data, list, restrictive, preserveIndices);
+      } catch (error) {
+        if (error instanceof truth.Ambiguous) continue;
+        if (!(error instanceof truth.Mismatch)) throw error;
+        mismatches++;
+        expect(() => run(false), label).toThrow('Integrity failed for glob');
+        expect(() => run(true), label).toThrow('Integrity failed for glob');
+        continue;
+      }
+      expect(truth.describe(run(false)), label).toStrictEqual(truth.describe(expected));
+      // strict: the same, or an error
+      let strictly: any;
+      try {
+        strictly = run(true);
+      } catch (error) {
+        expect(String(error), label).toContain('Integrity failed for glob');
+        strictly = expected;
+      }
+      expect(truth.describe(strictly), label).toStrictEqual(truth.describe(expected));
+      expect(truth.describe(data), label).toStrictEqual(before);
     }
     expect(mismatches).toBeGreaterThan(20);
   });
