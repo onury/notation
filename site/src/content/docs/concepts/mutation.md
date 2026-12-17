@@ -41,7 +41,7 @@ copies:
 :::caution
 Other enumerable values, such as functions and special objects (an `Error`, a
 `Map`), are copied **by reference**, not cloned. An instance of a custom class is
-copied as a plain object. Non-enumerable properties and prototype chains are not
+copied as a plain object, unless it has a type tag (`Symbol.toStringTag`). Non-enumerable properties and prototype chains are not
 preserved, and circular references aren't supported.
 :::
 

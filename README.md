@@ -300,7 +300,7 @@ console.log(cloned.newProp); // ——» true
 > [!WARNING]
 > `Notation` expects a data object (or array) with enumerable properties. In addition to plain objects and arrays; supported cloneable property/value types are primitives (such as `String`, `Number`, `Boolean`, `Symbol`, `null` and `undefined`) and built-in types (such as `Date` and `RegExp`).
 >
-> Enumerable properties with types other than these (such as methods and special objects, e.g. an `Error`) will be copied by reference; `#filter()` throws if a glob excludes a part of one. An instance of a custom class is copied as a plain object. Non-enumerable properties will not be cloned.
+> Enumerable properties with types other than these (such as methods and special objects, e.g. an `Error`) will be copied by reference; `#filter()` throws if a glob excludes a part of one. An instance of a custom class is copied as a plain object, unless it has a type tag (`Symbol.toStringTag`). Non-enumerable properties will not be cloned.
 >
 > If you still need full clone support, you can use a library like lodash. e.g. `Notation.create(_.cloneDeep(source))`
 

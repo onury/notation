@@ -715,6 +715,14 @@ describe('Notation#filter()', () => {
       expect(m.input).toBeUndefined();
     });
 
+    test('the items of a buffer or a text can be included by their indexes', () => {
+      const data = { b: new Uint8Array([7, 8]), s: new String('ab') };
+      expect(filter(data, 'b[0]', 's[0]')).toEqual({ b: [7], s: ['a'] });
+      expect(filter(data, 'b[1]')).toEqual({ b: [undefined, 8] });
+      expect(filter(data, 'b[*]')).toEqual({ b: [7, 8] });
+      expect(() => filter(data, '*', '!b[0]')).toThrow(refused);
+    });
+
     test('a date or a regular expression is copied, without what it was given', () => {
       const d = Object.assign(new Date(0), { secret: 1 });
       const r = Object.assign(/a/g, { secret: 1 });

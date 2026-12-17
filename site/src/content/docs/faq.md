@@ -40,7 +40,8 @@ hand.
 ## Does `clone()` Copy Class Instances and Functions?
 
 Not as such. It deep-copies plain objects, arrays, primitives, `Date`, and `RegExp`.
-An instance of a custom class is copied as a plain object, and everything else (a
+An instance of a custom class is copied as a plain object (one with a type tag is not),
+and everything else (a
 function, an `Error`, a `Map`) is copied by reference. For a full clone, use a library like
 lodash first — see [Mutation & Cloning](/notation/concepts/mutation/#what-clone-supports).
 

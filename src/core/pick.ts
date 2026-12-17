@@ -119,8 +119,10 @@ export function pick(
     const kind = kindOf(value);
     if (decision.isHeld && kind === 'other') return refuseParts(value as object, deeper, depth);
     if (deeper.length > 0 && kind !== 'whole') {
-      const result = Array.isArray(value)
-        ? pickItems(value, deeper, depth, decision)
+      // items of a buffer or a text, by their indexes, are a list
+      const list = hasContent(value as object) ? Array.from(value as ArrayLike<unknown>) : value;
+      const result = Array.isArray(list)
+        ? pickItems(list, deeper, depth, decision)
         : pickProps(value as UnknownObject, deeper, depth, decision);
       return result ?? none;
     }

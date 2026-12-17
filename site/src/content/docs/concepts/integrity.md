@@ -74,7 +74,8 @@ Notation.create({ x: 1 }).filter(['*', '!x']).value;
 
 ## Values That Aren't Plain Data
 
-Objects and arrays are copied, and an instance of a class becomes a plain object.
+Objects and arrays are copied, and an instance of a class becomes a plain object, unless
+it has a type tag (`Symbol.toStringTag`), as a `Decimal` does.
 Anything else, such as an `Error`, a function, a `Map` or a `URL`, is put in the result
 as it is. There is no safe way to take something out of one, so `filter()` throws if a
 glob excludes a part of it:
