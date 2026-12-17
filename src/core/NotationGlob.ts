@@ -1,6 +1,5 @@
 /* eslint-disable max-lines */
 
-import type { UnknownObject } from '../types.js';
 import { utils } from '../utils.js';
 import type { INotationGlobInspection } from './INotationGlobInspection.js';
 import { Notation } from './Notation.js';
@@ -491,16 +490,20 @@ export class NotationGlob {
    * <br />example: `['*', 'id', '!id']` normalizes to `['*', '!id']`.</li>
    * <li>If a glob is covered by another, it's removed.
    * <br />example: `['car.*', 'car.model']` normalizes to `['car']`.</li>
-   * <li>If a negated glob is covered by another glob, it's kept.
-   * <br />example: `['*', 'car', '!car.model']` normalizes as is.</li>
-   * <li>If a negated glob is not covered by another or it does not cover any other;
-   * then we check for for intersection glob. If found, adds them to list;
-   * removes the original negated.
+   * <li>If a negated glob is covered by another glob, it's kept; also when a
+   * looser negated glob covers it but one between the two includes it again.
+   * <br />example: `['*', '!car', 'car.model', '!car.model.id']` normalizes as is.</li>
+   * <li>If a negated glob is not covered by another, it's replaced with its
+   * intersections with the others.
    * <br />example: `['car.*', '!*.model']` normalizes as to `['car', '!car.model']`.</li>
    * <li>In restrictive mode; if a glob is covered by another negated glob, it's removed.
    * Otherwise, it's kept.
    * <br />example: `['*', '!car.*', 'car.model']` normalizes to `['*', '!car']` if restrictive.</li>
    * </ul>
+   *
+   * When two globs match the same notation, the more specific one decides: the one
+   * with more levels, then the one with less wildcards. If they are equal in both,
+   * the one that is not negated does; e.g. `['*', '!a.*', '*.x']` includes `a.x`.
    *
    * @param globList - Notation globs array to be normalized.
    * @param [restrictive=false] - Whether negated items strictly remove every
@@ -518,190 +521,125 @@ export class NotationGlob {
    * normalize(['*', 'car.model', '!car.*'], true); // ["*", "!car.*"]
    */
   static normalize(globList: string | string[], restrictive: boolean = false): string[] {
-    const { _inspect, _covers, _intersect } = NotationGlob;
+    const { _inspect, _covers, _overlap, _prune, _readingSort, _unique } = NotationGlob;
 
     const original = utils.ensureArray<string>(globList);
-    if (original.length === 0) return [];
+    // this also pre-validates each glob.
+    const inspected = original.map(_inspect);
 
-    const list = [...original] // prevent mutation
-      // move negated globs to top so that we inspect non-negated globs
-      // against others first. when complete, we'll sort with our
-      // .compare() function.
-      .sort(restrictive ? _negFirstSort : _negLastSort)
-      // turning string array into inspect-obj array, so that we'll not
-      // run _inspect multiple times in the inner loop. this also
-      // pre-validates each glob.
-      .map(_inspect);
-
-    // early return if we have a single item
-    if (list.length === 1) {
-      const g = list[0];
-      // single negated item is redundant
-      if (g.isNegated) return [];
-      // return normalized
-      return [g.glob];
+    // e.g. ['x.y.z', '[1].x', 'c'] » impossible! the tested source cannot
+    // be both an array and an object.
+    if (inspected.some((g) => g.isArrayGlob !== inspected[0].isArrayGlob)) {
+      throw new NotationError(
+        `Integrity failed. Cannot have both object and array notations for root level: ${JSON.stringify(original)}`
+      );
     }
 
-    // flag to return an empty array (in restrictive mode), if true.
-    let negateAll = false;
+    const globs = _readingSort(_unique(inspected.map((g) => g.glob)));
+    const positives = globs.filter((g) => g[0] !== '!');
+    const negated = globs.filter((g) => g[0] === '!');
 
-    // we'll push keepers in this array
-    let normalized: string[] = [];
-    // we'll need to remember excluded globs, so that we can move to next
-    // item early.
-    const ignored = {};
+    if (restrictive) {
+      // a negated glob removes every match, also of a more specific positive:
+      // remove the ones it covers, and spell out the overlap with the others.
+      const list = positives
+        .filter((p) => !negated.some((n) => _covers(n, p)))
+        .flatMap((p) => [p, ...negated.map((n) => _overlap(n, p))]);
+      return _prune(_unique(list));
+    }
 
-    // storage to keep intersections.
-    // using an object to prevent duplicates.
-    const intersections = {};
-
-    const checkAddIntersection = (gA: string, gB: string): void => {
-      const inter = _intersect(gA, gB, restrictive);
-      if (!inter) return;
-
-      // if the intersection result has an inverted version in the
-      // original list, don't add this.
-      if (!restrictive && original.indexOf(_invert(inter)) >= 0) return;
-      intersections[inter] = inter;
-    };
-
-    // iterate each glob by comparing it to remaining globs.
-    utils.eachRight(list, (a, indexA): void | false => {
-      // if `strict` is enabled, return empty if a negate-all is found
-      // (which itself is also redundant if single): '!*' or '![*]'
-      if (re.NEGATE_ALL.test(a.glob)) {
-        negateAll = true;
-        if (restrictive) return false;
-      }
-
-      // flags
-      let duplicate = false;
-      let hasExactNeg = false;
-      // flags for negated
-      let negCoversPos = false;
-      let negCoveredByPos = false;
-      let negCoveredByNeg = false;
-      // flags for non-negated (positive)
-      let posCoversPos = false;
-      let posCoveredByNeg = false;
-      let posCoveredByPos = false;
-
-      utils.eachRight(list, (b, indexB): void | false => {
-        // console.info('---> ', a.glob, 'vs', b.glob);
-        // don't inspect glob with itself
-        if (indexA === indexB) return; // move to next
-        // console.log(indexA, a.glob, 'vs', b.glob);
-
-        // e.g. ['x.y.z', '[1].x', 'c'] » impossible! the tested source cannot
-        // be both an array and an object.
-        if (a.isArrayGlob !== b.isArrayGlob) {
-          // eslint-disable-next-line max-len
-          throw new NotationError(
-            `Integrity failed. Cannot have both object and array notations for root level: ${JSON.stringify(original)}`
-          );
-        }
-
-        // remove if duplicate
-        if (a.glob === b.glob) {
-          list.splice(indexA, 1);
-          duplicate = true;
-          return false; // break out
-        }
-
-        // remove if positive has an exact negated (negated wins when
-        // normalized) e.g. ['*', 'a', '!a'] => ['*', '!a']
-        if (!a.isNegated && _isReverseOf(a, b)) {
-          // list.splice(indexA, 1);
-          ignored[a.glob] = true;
-          hasExactNeg = true;
-          return false; // break out
-        }
-
-        // if already excluded b, go on to next
-        if (ignored[b.glob]) return; // next
-
-        const coversB = _covers(a, b);
-        const coveredByB = coversB ? false : _covers(b, a);
-        if (a.isNegated) {
-          if (b.isNegated) {
-            // if negated (a) covered by any other negated (b); remove (a)!
-            if (coveredByB) {
-              negCoveredByNeg = true;
-              // list.splice(indexA, 1);
-              ignored[a.glob] = true;
-              return false; // break out
-            }
-          } else {
-            /* istanbul ignore next */
-            if (coversB) negCoversPos = true;
-            if (coveredByB) negCoveredByPos = true;
-            // try intersection if none covers the other and only
-            // one of them is negated.
-            if (!coversB && !coveredByB) {
-              checkAddIntersection(a.glob, b.glob);
-            }
-          }
-        } else {
-          if (b.isNegated) {
-            // if positive (a) covered by any negated (b); remove (a)!
-            if (coveredByB) {
-              posCoveredByNeg = true;
-              if (restrictive) {
-                // list.splice(indexA, 1);
-                ignored[a.glob] = true;
-                return false; // break out
-              }
-              return; // next
-            }
-            // try intersection if none covers the other and only
-            // one of them is negated.
-            if (!coversB && !coveredByB) {
-              checkAddIntersection(a.glob, b.glob);
-            }
-          } else {
-            if (coversB) posCoversPos = coversB;
-            // if positive (a) covered by any other positive (b); remove (a)!
-            if (coveredByB) {
-              posCoveredByPos = true;
-              if (restrictive) {
-                // list.splice(indexA, 1);
-                return false; // break out
-              }
-            }
-          }
-        }
-      });
-
-      // const keepNeg = (negCoversPos || negCoveredByPos) && !negCoveredByNeg;
-      const keepNeg = restrictive
-        ? (negCoversPos || negCoveredByPos) && negCoveredByNeg === false
-        : negCoveredByPos && negCoveredByNeg === false;
-      const keepPos = restrictive
-        ? (posCoversPos || posCoveredByPos === false) && posCoveredByNeg === false
-        : posCoveredByNeg || posCoveredByPos === false;
-      const keep =
-        duplicate === false && hasExactNeg === false && (a.isNegated ? keepNeg : keepPos);
-
-      if (keep) {
-        normalized.push(a.glob);
-      } else {
-        // this is excluded from final (normalized) list, so mark as
-        // ignored (don't remove from "list" for now)
-        ignored[a.glob] = true;
-      }
+    // replace a negated glob that no positive covers with what it takes from the
+    // positives before it; e.g. ['x', '!*.y'] => ['x', '!x.y']. the ones after it
+    // win; if one of them has only a part of that, the negated glob is kept.
+    const list = globs.flatMap((g, index) => {
+      if (g[0] !== '!' || positives.some((p) => _covers(p, g))) return [g];
+      const before = positives.filter((p) => globs.indexOf(p) < index);
+      const after = positives.filter((p) => globs.indexOf(p) > index);
+      const overlaps = before
+        .map((p) => _overlap(g, p))
+        .filter((o) => o && !after.some((p) => _covers(p, o)));
+      return overlaps.some((o) => after.some((p) => _overlap(p, o))) ? [g] : overlaps;
     });
+    return _prune(_unique(list));
+  }
 
-    if (restrictive && negateAll) return [];
+  /**
+   * Gets a sorted copy of the given globs, without duplicates (and empty items),
+   * and without the positives that have an exact negated (negated wins when
+   * normalized); e.g. ['*', 'a', '!a'] => ['*', '!a']
+   * @private
+   *
+   * @param globList - Globs array.
+   */
+  private static _unique(globList: string[]): string[] {
+    const unique = new Set(globList.filter(Boolean));
+    return NotationGlob.sort([...unique].filter((g) => !unique.has(`!${g}`)));
+  }
 
-    const interKeys = Object.keys(intersections);
-    if (interKeys.length > 0) {
-      // merge normalized list with intersections if any
-      normalized = [...normalized, ...interKeys];
-      // we have new (intersection) items, so re-normalize
-      return NotationGlob.normalize(normalized, restrictive);
-    }
+  /**
+   * Sorts a copy of the given globs in the order they are read: the last one that
+   * covers a notation decides whether the list holds it.
+   *
+   * A glob with more levels comes after one with less; then one with less
+   * wildcards after one with more. So any glob comes after the ones that cover it.
+   * When two that overlap are equal in both, the one that is not negated wins:
+   * it's explicitly defined; e.g. ['*', '!a.*', '*.x'] holds `a.x`. (This is where
+   * it differs from `.sort()`.)
+   * @private
+   *
+   * @param globList - Globs array, without exact negated ones.
+   */
+  static _readingSort(globList: string[]): string[] {
+    const rank = (glob: string): number[] => {
+      const notes = NotationGlob.split(glob);
+      return [notes.length, -_countWildcards(notes), glob[0] === '!' ? 0 : 1];
+    };
+    return globList
+      .map((glob) => ({ glob, rank: rank(glob) }))
+      .sort((a, b) => {
+        const i = a.rank.findIndex((value, index) => value !== b.rank[index]);
+        return i < 0 ? 0 : a.rank[i] - b.rank[i];
+      })
+      .map((item) => item.glob);
+  }
 
-    return NotationGlob.sort(normalized);
+  /**
+   * Removes the redundant globs from the given list: the ones that decide nothing
+   * the globs read before them did not.
+   *
+   * A glob is redundant if the last one to cover it has the same sign, unless one
+   * with the opposite sign overlaps it in part: for that part, it still matters.
+   * @private
+   *
+   * @param globList - Sorted globs array.
+   */
+  private static _prune(globList: string[]): string[] {
+    const { _covers, _overlap, _readingSort } = NotationGlob;
+    const kept: string[] = [];
+    _readingSort(globList).forEach((glob) => {
+      const isNegated = glob[0] === '!';
+      const covering = kept.filter((k) => _covers(`!${_abs(k)}`, glob));
+      const last = covering[covering.length - 1];
+      const decided = last === undefined ? isNegated : (last[0] === '!') === isNegated;
+      const contested = kept.some(
+        (k) => (k[0] === '!') !== isNegated && !covering.includes(k) && _overlap(k, glob)
+      );
+      if (!decided || contested) kept.push(glob);
+    });
+    return NotationGlob.sort(kept);
+  }
+
+  /**
+   * Gets the negated glob for what both of the given globs cover; or an empty
+   * string if they have nothing in common.
+   * @private
+   *
+   * @param globA - First glob to be used.
+   * @param globB - Second glob to be used.
+   */
+  private static _overlap(globA: string, globB: string): string {
+    // both negated, so that trailing wildcards are kept as they are.
+    return NotationGlob._intersect(`!${_abs(globA)}`, `!${_abs(globB)}`) || '';
   }
 
   /**
@@ -738,108 +676,53 @@ export class NotationGlob {
    * union(a, b)     // ['car', 'user', '*.age', '!car.date', '!user.id']
    */
   static union(globsA: string[], globsB: string[], restrictive: boolean = false): string[] {
-    const { normalize, _compareUnion } = NotationGlob;
+    const { normalize, _covers, _holds, _overlap, _readingSort } = NotationGlob;
 
-    const listA = normalize(globsA, restrictive);
-    const listB = normalize(globsB, restrictive);
+    const listA = _readingSort(normalize(globsA, restrictive));
+    const listB = _readingSort(normalize(globsB, restrictive));
 
-    if (listA.length === 0) return listB;
-    if (listB.length === 0) return listA;
+    if (listA.length === 0) return NotationGlob.sort(listB);
+    if (listB.length === 0) return NotationGlob.sort(listA);
 
-    // TODO: below should be optimized
-    let union = _compareUnion(listA, listB, restrictive);
-    union = _compareUnion(listB, listA, restrictive, union);
-    return normalize(union, restrictive);
+    const isHeld = (glob: string): boolean => _holds(listA, glob) || _holds(listB, glob);
+    const negated = [listA, listB].map((list) => list.filter((g) => g[0] === '!'));
+    const positives = [...listA, ...listB].filter((g) => g[0] !== '!');
+
+    // a positive glob, and the part of it one list still holds where the other
+    // one does not.
+    const held = new Set(positives);
+    positives.forEach((p) => {
+      negated.flat().forEach((n) => {
+        const overlap = _covers(p, n) ? '' : _overlap(p, n);
+        // (without trailing wildcards, as `x.*` is read as `x` when not negated)
+        if (overlap && isHeld(overlap)) held.add(utils.removeTrailingWildcards(_abs(overlap)));
+      });
+    });
+
+    // and what neither of them holds of these: only what both leave out.
+    const union = new Set(held);
+    const leaveOut = (overlap: string): void => {
+      if (overlap && !isHeld(overlap)) union.add(overlap);
+    };
+    held.forEach((p) => {
+      const [inA, inB] = negated.map((list) => list.map((n) => _overlap(p, n)).filter(Boolean));
+      [...inA, ...inB].forEach(leaveOut);
+      for (const a of inA) for (const b of inB) leaveOut(_overlap(a, b));
+    });
+    return normalize([...union], restrictive);
   }
 
   /**
-   * Undocumented. See `.union()`
+   * Checks whether the given list holds (what is covered by) the given glob: the
+   * last one that covers it decides.
    * @private
    *
-   * @param globsListA -
-   * @param globsListB -
-   * @param restrictive -
-   * @param union -
+   * @param globList - Normalized globs, in reading order.
+   * @param glob - Glob to be checked, regardless of its sign.
    */
-  private static _compareUnion(
-    globsListA: string[],
-    globsListB: string[],
-    restrictive: boolean,
-    union: string[] = []
-  ): string[] {
-    const { _covers } = NotationGlob;
-
-    const { _inspect, _intersect } = NotationGlob;
-
-    utils.eachRight(globsListA, (globA) => {
-      if (union.indexOf(globA) >= 0) return; // next
-
-      const a = _inspect(globA);
-
-      // if wildcard only, add...
-      if (re.WILDCARD.test(a.absGlob)) {
-        union.push(a.glob); // push normalized glob
-        return; // next
-      }
-
-      let notCovered = false;
-      let hasExact = false;
-      let negCoversNeg = false;
-      let posCoversNeg = false;
-      let posCoversPos = false;
-      let negCoversPos = false;
-
-      const intersections: string[] = [];
-
-      utils.eachRight(globsListB, (globB) => {
-        // keep if has exact in the other
-        if (globA === globB) hasExact = true;
-
-        const b = _inspect(globB);
-
-        // keep negated if:
-        //    1) any negated covers it
-        //    2) no positive covers it
-        // keep positive if:
-        //    1) no positive covers it OR any negated covers it
-
-        notCovered = !_covers(b, a);
-        if (notCovered) {
-          if (a.isNegated && b.isNegated) {
-            const inter = _intersect(a.glob, b.glob, restrictive);
-            if (inter && union.indexOf(inter) === -1) intersections.push(inter);
-          }
-          return; // next
-        }
-
-        if (a.isNegated) {
-          if (b.isNegated) {
-            negCoversNeg = !hasExact;
-          } else {
-            posCoversNeg = true; // set flag
-          }
-        } else {
-          if (!b.isNegated) {
-            posCoversPos = !hasExact;
-          } else {
-            negCoversPos = true; // set flag
-          }
-        }
-      });
-
-      const keep = a.isNegated ? !posCoversNeg || negCoversNeg : !posCoversPos || negCoversPos;
-
-      if (hasExact || keep || (notCovered && !a.isNegated)) {
-        union.push(a.glob); // push normalized glob
-        return;
-      }
-
-      if (a.isNegated && posCoversNeg && !negCoversNeg && intersections.length > 0) {
-        union = [...union, ...intersections];
-      }
-    });
-
-    return union;
+  private static _holds(globList: string[], glob: string): boolean {
+    const covering = globList.filter((g) => NotationGlob._covers(`!${_abs(g)}`, `!${_abs(glob)}`));
+    return covering.length > 0 && covering[covering.length - 1][0] !== '!';
   }
 
   /**
@@ -890,23 +773,12 @@ export class NotationGlob {
    * covers('x[*].y', 'x[*]')    // false
    */
   private static _covers(
-    globA: string | INotationGlobInspection | NotationGlob,
-    globB: string | INotationGlobInspection | NotationGlob,
+    globA: string | NotationGlob,
+    globB: string | NotationGlob,
     match: boolean = false
   ): boolean {
-    const a: NotationGlob =
-      typeof globA === 'string'
-        ? new NotationGlob(globA)
-        : !Array.isArray((globA as UnknownObject).notes)
-          ? new NotationGlob(globA.glob)
-          : (globA as NotationGlob);
-
-    const b: NotationGlob =
-      typeof globB === 'string'
-        ? new NotationGlob(globB)
-        : !Array.isArray((globB as UnknownObject).notes)
-          ? new NotationGlob(globB.glob)
-          : (globB as NotationGlob);
+    const a = typeof globA === 'string' ? new NotationGlob(globA) : globA;
+    const b = typeof globB === 'string' ? new NotationGlob(globB) : globB;
 
     /* istanbul ignore next -- `a`/`b` are normalized to NotationGlob above, so `.notes` is always set. */
     const notesA = a.notes || NotationGlob.split(a.absGlob);
@@ -988,21 +860,10 @@ export class NotationGlob {
       b = notesB[i];
       if (a === b) {
         notesI.push(a);
-      } else if (a && re.WILDCARD.test(a)) {
-        if (!b) {
-          notesI.push(a);
-        } else {
-          notesI.push(b);
-        }
-      } else if (b && re.WILDCARD.test(b)) {
-        if (!a) {
-          notesI.push(b);
-        } else {
-          notesI.push(a);
-        }
-      } else if (a && !b) {
+      } else if (!b || NotationGlob._coversNote(b, a)) {
         notesI.push(a);
-      } else if (!a && b) {
+      } else if (!a || NotationGlob._coversNote(a, b)) {
+        // `*` is for a key and `[*]` for an index, they don't cover each other
         notesI.push(b);
       } else {
         // if (a !== b) {
@@ -1109,36 +970,12 @@ function _compArrIdx(lastA: string, lastB: string): number {
   return iA > iB ? -1 : 1;
 }
 
-// x vs !x.*.*      » false
-// x vs !x[*]       » true
-// x[*] vs !x       » true
-// x[*] vs !x[*]    » false
-// x.* vs !x.*      » false
-function _isReverseOf(
-  a: NotationGlob | INotationGlobInspection,
-  b: NotationGlob | INotationGlobInspection
-): boolean {
-  return a.isNegated !== b.isNegated && a.absGlob === b.absGlob;
+// number of wildcards (`*` or `[*]`) in the given notes.
+function _countWildcards(notes: string[]): number {
+  return notes.filter((note) => re.WILDCARD.test(note)).length;
 }
 
-function _invert(glob: string): string {
-  return glob[0] === '!' ? glob.slice(1) : '!' + glob;
-}
-
-const _rx = /^\s*!/;
-function _negFirstSort(a: string, b: string): number {
-  const negA = _rx.test(a);
-  const negB = _rx.test(b);
-  if (negA && negB) return a.length >= b.length ? 1 : -1;
-  if (negA) return -1;
-  if (negB) return 1;
-  return 0;
-}
-function _negLastSort(a: string, b: string): number {
-  const negA = _rx.test(a);
-  const negB = _rx.test(b);
-  if (negA && negB) return a.length >= b.length ? 1 : -1;
-  if (negA) return 1;
-  if (negB) return -1;
-  return 0;
+// drops the negation, if any.
+function _abs(glob: string): string {
+  return glob[0] === '!' ? glob.slice(1) : glob;
 }

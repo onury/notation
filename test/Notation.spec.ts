@@ -734,4 +734,10 @@ describe('Notation', () => {
     expect(notation.set('y.c', 5).value.y.c).toEqual(5);
     expect(notation.set('["@test"]', false).value['@test']).toEqual(false);
   });
+
+  test("#set() » 'insert' mode on an array", () => {
+    const data = { a: [1, 3] };
+    Notation.create(data).set('a[1]', 2, 'insert');
+    expect(data.a).toEqual([1, 2, 3]);
+  });
 });

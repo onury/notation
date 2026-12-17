@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file. The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/) and this project adheres to [Semantic Versioning](http://semver.org).
 
+## Unreleased
+
+### Fixed
+- `normalize()`, and so `filter()` and `union()`, no longer drops a negated glob that still matters. With `['*', '!meta', 'meta.profile', '!meta.profile.ssn']`, `filter()` kept `meta.profile.ssn`, since the looser `!meta` covers it. A duplicate could also take an unrelated glob out of the list: `['*', 'a.x', '!a', '!a']` lost `a.x`.
+- `normalize()` no longer recurses until the stack overflows (`RangeError`, after seconds with a long list) when a negated glob and another one overlap in part, e.g. `['b', '*.b', '!b.*.b']`.
+- `union()` holds what either list holds and nothing else. It lost nested negated globs (the union of `['*', '!meta']` and `['meta.profile', '!meta.profile.ssn']` had `ssn`), and left out what only one of the lists includes: the union of `['*', '!*.z']` and `['x']` now has `x.z`. Where no list can say it all, it holds less.
+- `filter()` with a negated wildcard glob no longer puts back what another glob removed: `['*', '!list', '!*.*']` returned `list`.
+- `filter()` takes an array index as the one in the source. Removing `items[0]` shifted the rest, so a `!items[1].a` next to it missed its item and hit the next one.
+- In restrictive mode, a negated glob now also removes its part of a glob that only overlaps it: `['*.x.y', '!a']` kept `a.x.y`.
+- Between two globs with the same number of levels, the one with fewer wildcards is now consistently the more specific one: `['*.*.x', '!a.p.*']` no longer includes `a.p.x`. If that is equal too, the one that is not negated wins, as before.
+
+### Changed
+- `normalize()` takes about a quarter of the time on long lists.
+
+### Security
+- If you use `filter()` to strip data, check the lists that match the cases above: they returned fields that a negated glob excludes.
+
 ## 3.0.4 (2026-12-10)
 
 ### Fixed

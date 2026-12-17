@@ -55,7 +55,7 @@ combine.
 ```js
 const globs = ['*', '!id', 'name', 'car.model', '!car.*', 'id', 'name', 'age'];
 NotationGlob.normalize(globs);
-// » ['*', '!car.*', '!id', 'car.model']
+// » ['*', '!id', '!car.*', 'car.model']
 ```
 
 What happened:
@@ -67,6 +67,17 @@ What happened:
 - `car.model` survives: it's explicitly listed *and* a negated glob (`!car.*`)
   also matches it, so it's not redundant.
 
+When two globs match the same notation, the more specific one decides: the one
+with more levels, then the one with fewer wildcards. If they are equal in both,
+the one that isn't negated does, so `['*', '!a.*', '*.x']` includes `a.x`. This
+holds however deep they are layered:
+
+```js
+const globs = ['*', '!user', 'user.profile', '!user.profile.ssn'];
+Notation.create(data).filter(globs);
+// » all but `user`; of that, `profile` without its `ssn`
+```
+
 ### Restrictive Mode
 
 By default a negated glob doesn't remove an explicitly-listed positive. In
@@ -74,7 +85,7 @@ By default a negated glob doesn't remove an explicitly-listed positive. In
 
 ```js
 NotationGlob.normalize(globs, true);
-// » ['*', '!car.*', '!id']   (car.model removed)
+// » ['*', '!id', '!car.*']   (car.model removed)
 ```
 
 The same `restrictive` flag is available on

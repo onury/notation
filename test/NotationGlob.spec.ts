@@ -741,7 +741,8 @@ describe('NotationGlob', () => {
     );
     expect(norm(['!x', 'x.b', 'x.b.c', '!*.b.c', '!*.*.c', '!f', '!d'])).toEqual(['x.b']);
 
-    expect(norm(['!x', '!x.b', '!x.b.c', '*.b'])).toEqual(['*.b']);
+    // `!x.b` is more specific than the `*.b` that would include it again
+    expect(norm(['!x', '!x.b', '!x.b.c', '*.b'])).toEqual(['*.b', '!x.b']);
 
     expect(norm(['!x', '!x.b', '!x.b.c', '*.b', '!*.b'])).toEqual([]);
     expect(norm(['!*.b', 'x.b', 'x.b.c', 'x'])).toEqual(['x']);
@@ -963,7 +964,8 @@ describe('NotationGlob', () => {
     ]);
 
     expect(uni(['a.*', '!*.z'], ['x.*', '!*.y'])).toEqual(['a', 'x', '!a.z', '!x.y']);
-    expect(uni(['*', 'a.*', '!*.z'], ['x.*', '!*.y'])).toEqual(['*', '!*.z']);
+    // `x.*` of the second list has `x.z`
+    expect(uni(['*', 'a.*', '!*.z'], ['x.*', '!*.y'])).toEqual(['*', '!*.z', 'x.z']);
     expect(uni(['*', 'a.*', '!*.z'], ['*', 'x.*', '!*.y'])).toEqual(['*']);
 
     // cannot union an obj-glob with an arr-glob

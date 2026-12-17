@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/onury/notation/actions/workflows/ci.yml"><img src="https://github.com/onury/notation/actions/workflows/ci.yml/badge.svg" alt="build" /></a>
   <a href="#quality"><img src="https://img.shields.io/badge/coverage-100%25-2BB150?logo=vitest&logoColor=%23FDC72B&style=flat" alt="coverage" /></a>
-  <a href="https://stryker-mutator.io/docs/"><img src="https://img.shields.io/badge/mutation-85%25-2BB150?style=flat" alt="mutation score" /></a>
+  <a href="https://stryker-mutator.io/docs/"><img src="https://img.shields.io/badge/mutation-88%25-2BB150?style=flat" alt="mutation score" /></a>
   <a href="https://www.npmjs.com/package/notation"><img src="https://img.shields.io/npm/v/notation.svg?style=flat&label=&color=%23C6234B&logo=npm" alt="version" /></a>
   <a href="https://www.npmjs.com/package/notation"><img src="https://img.shields.io/npm/dt/notation.svg?style=flat&color=2BB150" alt="downloads" /></a>
   <a href="https://gist.github.com/onury/d3f3d765d7db2e8b2d050d14315f2ac7"><img src="https://img.shields.io/badge/ESM-F7DF1E?style=flat" alt="ESM" /></a>
@@ -116,17 +116,17 @@ import { NotationGlob } from 'notation';
 
 const globs = ['*', '!id', 'name', 'car.model', '!car.*', 'id', 'name', 'age'];
 console.log(NotationGlob.normalize(globs));
-// ——» ['*', '!car.*', '!id', 'car.model']
+// ——» ['*', '!id', '!car.*', 'car.model']
 ```
 
-In the normalized result `['*', '!car.*', '!id', 'car.model']`:
+In the normalized result `['*', '!id', '!car.*', 'car.model']`:
 - `id` is removed and `!id` (negated version) is kept. (In normalization, negated always wins over the positive, if both are same).
 - Duplicate glob, `name` is removed. The remaining `name` is also removed bec. `*` renders it redundant; which covers all possible notations.
 - (In non-restrictive mode) `car.model` is kept (although `*` matches it) bec. it's explicitly defined while we have a negated glob that also matches it: `!car.*`.
 
 ```js
 console.log(NotationGlob.normalize(globs, { restrictive: true }));
-// ——» ['*', '!car.*', '!id']
+// ——» ['*', '!id', '!car.*']
 ```
 - In restrictive mode, negated removes every match.
 
@@ -311,7 +311,7 @@ Read the [CHANGELOG][changelog].
 
 - **100% test coverage** (statements, branches, functions, lines) — enforced via
   Vitest thresholds. Run `npm run cover`.
-- **~85% mutation score** via [StrykerJS](https://stryker-mutator.io/). Run
+- **~88% mutation score** via [StrykerJS](https://stryker-mutator.io/). Run
   `npm run mutation`.
 
 [Mutation testing](https://stryker-mutator.io/docs/) goes beyond coverage: it

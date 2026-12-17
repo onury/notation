@@ -278,7 +278,8 @@ describe('Notation#filter()', () => {
     const globs = ['[*]', '![0].x', '![0].y[1]', '![0].y[2].z', '![2]["my-prop"][0]'];
     const filtered = notate(obj).filter(globs).value;
 
-    expect(filtered[0].y[1]).toEqual({ z: 4 });
+    // `[0].y[2]` is still the item it was in the source, though `[0].y[1]` is gone
+    expect(filtered[0].y).toEqual([2, {}]);
     expect(filtered[0].x).toBeUndefined();
     expect(filtered[1]).toEqual([1, 2, 3]);
     expect(filtered[2]['my-prop']).toEqual([5]);

@@ -742,7 +742,9 @@ export class Notation<
     // ensure array, normalize and sort the globs in logical order. this
     // also concats the array first (to prevent mutating the original
     // array).
-    const globs = NotationGlob.normalize(globList, Boolean(options?.restrictive));
+    const globs = NotationGlob._readingSort(
+      NotationGlob.normalize(globList, Boolean(options?.restrictive))
+    );
     const len = globs.length;
     const empty = (this._isArray ? [] : {}) as S;
 
@@ -767,13 +769,27 @@ export class Notation<
     // to the (full) "copy" and remove the wildcard from globs (not to
     // re-process).
     if (firstIsWildcard) {
-      filtered = new Notation(cloned);
+      filtered = new Notation(cloned, { preserveIndices: true });
       globs.shift();
     } else {
       // otherwise we set an empty object or array source so that
       // we can add notations/properties to it.
-      filtered = new Notation(empty);
+      filtered = new Notation(empty, { preserveIndices: true });
     }
+
+    // an item removed from an array leaves a hole until all globs are done, so
+    // that the indexes in the next globs still refer to the same items.
+    const holes = new Map<unknown[], Set<number>>();
+    const remove = (notation: string): INotationInspection => {
+      const parent = Notation.parent(notation);
+      const result = filtered.inspectRemove(notation);
+      if (result.has && result.parentIsArray) {
+        const list = (parent ? filtered.get(parent) : filtered.value) as unknown[];
+        const indexes = holes.get(list) ?? new Set();
+        holes.set(list, indexes.add(result.lastNoteNormalized as number));
+      }
+      return result;
+    };
     // console.info('filtered:', filtered.value);
 
     // iterate through globs
@@ -813,7 +829,7 @@ export class Notation<
         if (isNegated) {
           // inspect and directly remove the notation if negated.
           // we need the inspection for the detailed error below.
-          const insRemove = filtered.inspectRemove(normalized);
+          const insRemove = remove(normalized);
           // console.log('insRemove', insRemove);
 
           // if original glob had `.*` at the end, it means remove
@@ -837,12 +853,7 @@ export class Notation<
             if ((isValSet && vType !== eType!) || (!isValSet && this.options.strict)) {
               throw new NotationError(errMsg);
             }
-            // if parent is an array, we'll insert the value at
-            // index bec. we've removed the item and indexes are
-            // shifted. Otherwise, we'll simply overwrite the
-            // object property value.
-            const setMode = insRemove.parentIsArray ? 'insert' : 'overwrite';
-            filtered.set(normalized, emptyValue, setMode);
+            filtered.set(normalized, emptyValue, 'overwrite');
           }
         } else {
           // directly set the same notation from the original
@@ -899,14 +910,16 @@ export class Notation<
               const levelLen = Notation.split(levelNotation).length;
               if (isNegated && notes.length <= levelLen) {
                 // console.log('  » removing', levelNotation, 'of', originalNotation);
-                filtered.remove(levelNotation);
+                remove(levelNotation);
                 // we break and return early if removed bec. e.g. when
                 // 'note1.note2' (parent) of 'note1.note2.note3' is also removed,
                 // we no more have 'note3'.
                 return false;
               }
             }
-            if (levelNotation === originalNotation) {
+            // a negated glob only removes: what it doesn't match is left as is,
+            // be it in the result or removed from it by a previous glob.
+            if (!isNegated && levelNotation === originalNotation) {
               // console.info('---> setting (c)', levelNotation, value, '\n     filtered:', JSON.stringify(filtered.value));
               filtered.set(levelNotation, utils._cloneDeep(value), 'overwrite');
             }
@@ -918,6 +931,16 @@ export class Notation<
         null,
         true // keys that are not identifiers come as `['key']`, so the globs can parse them
       );
+    });
+
+    // close the holes, unless a later glob has put the item back. higher index
+    // first, as removing an item shifts the ones after it.
+    holes.forEach((indexes, list) => {
+      [...indexes]
+        .sort((a, b) => b - a)
+        .forEach((index) => {
+          if (!(index in list)) list.splice(index, 1);
+        });
     });
 
     // finally set the filtered source value of our instance and
