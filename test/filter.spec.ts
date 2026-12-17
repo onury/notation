@@ -582,6 +582,38 @@ describe('Notation#filter()', () => {
     ).toEqual({});
   });
 
+  test('#filter() » an array in an object that is not cloned', () => {
+    const list = [{ id: 1, s: 1 }, { id: 2, s: 2 }, [3, 4]];
+    const e = Object.assign(new Error('x'), { list, n: 1 });
+    const filter = (...globs: string[]): any => notate({ e }).filter(['*', ...globs]).value.e;
+    expect(filter('!e.list[1].s').list).toEqual([{ id: 1, s: 1 }, { id: 2 }, [3, 4]]);
+    expect(filter('!e.list[0].s', '!e.list[2][0]').list).toEqual([{ id: 1 }, { id: 2, s: 2 }, [4]]);
+    expect(filter('!e.list[*].s').list).toEqual([{ id: 1 }, { id: 2 }, [3, 4]]);
+    expect(filter('!e.list[0]').list).toEqual([{ id: 2, s: 2 }, [3, 4]]);
+    expect(filter('!e.list[*]').list).toEqual([]);
+    expect(filter('!e.list[2][*]', '!e.n').list).toEqual([list[0], list[1], []]);
+    // nothing in it is excluded: still the source's own
+    expect(filter('!e.list[5]', '!e.list[0].x', '!e.list[0][0]')).toBe(e);
+    expect(filter('!e.n').list).toBe(list);
+    expect(list).toHaveLength(3);
+    expect(list[1]).toEqual({ id: 2, s: 2 });
+  });
+
+  test('#filter() » strict: what should be emptied has to be there, if the list holds it', () => {
+    const filter =
+      (data: any, ...globs: string[]) =>
+      () =>
+        notate(data, { strict: true }).filter(globs).value;
+    expect(filter({ a: {} }, '*', '!a.b.*')).toThrow("Cannot set empty object for 'a.b'");
+    expect(filter({ a: {} }, '*', '!a.b[*]')).toThrow("Cannot set empty array for 'a.b'");
+    expect(filter({ a: {} }, 'a', '!a.b.*')).toThrow("type of 'undefined'");
+    expect(filter({ a: {} }, '*', '!a.b.c')()).toEqual({ a: {} });
+    expect(filter({ a: {} }, '*', '!*.b.*')()).toEqual({ a: {} });
+    expect(filter({ a: {} }, '*', '!a', '!a.b.*')()).toEqual({});
+    expect(filter({ a: {}, c: 1 }, 'c', '!a.b.*')()).toEqual({ c: 1 });
+    expect(filter({ a: {} }, 'a', '!*')()).toEqual({ a: {} });
+  });
+
   test('#filter() » an error is copied as a real one, and can be filtered again', () => {
     const e = Object.assign(new TypeError('no', { cause: 'c' }), {
       config: { token: 't', url: 'u' }
