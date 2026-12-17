@@ -121,12 +121,16 @@ NotationGlob.sort(['!prop.*.name', 'prop.*', 'prop.id']);
 // » ['prop.*', 'prop.id', '!prop.*.name']
 ```
 
+This isn't exactly the order of precedence in filtering, where a glob with fewer
+wildcards decides over one with more ([above](#normalize)).
+
 `intersect` finds the overlap of two globs — the basis for how negations
 propagate during normalization:
 
 ```js
-NotationGlob.create('x.*').intersect('!*.y');        // » "x.y"
-NotationGlob.create('x.*').intersect('!*.y', true);  // » "!x.y"  (restrictive)
+NotationGlob.create('x').intersect('*.y');           // » "x.y"
+NotationGlob.create('x.y').intersect('!*.y');        // » "x.y"
+NotationGlob.create('x.y').intersect('!*.y', true);  // » "!x.y"  (restrictive)
 ```
 
 ## Detection Helpers
@@ -138,7 +142,7 @@ NotationGlob.hasMagic('!a.b');  // » true
 NotationGlob.toRegExp('a.*');   // » /^a(?:\.[a-z$_][a-z$_\d]*|\[(?:\x27(?:(?!\x27\])[\s\S])*\x27|\x22(?:(?!\x22\])[\s\S])*\x22)\])(?:[\[\.].+|$)/i
 ```
 
-A `*` in the regexp matches a key in JS variable syntax (`a.name`) or in bracket notation (`a['zip-code']`), one note at a time.
+A `*` in the regexp matches a key in JS variable syntax (`a.name`) or in bracket notation (`a['zip-code']`), one note at a time. The regexp is case-insensitive; `test()` and filtering are not.
 
 Putting globs to work on data is covered in
 [Filtering Data](/notation/concepts/filtering/), and the rules that keep glob

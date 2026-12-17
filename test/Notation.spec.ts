@@ -535,6 +535,22 @@ describe('Notation', () => {
     expect(clone.a.b.c.length).toEqual(3);
   });
 
+  test('a `__proto__` note is an own property like any other', () => {
+    const value: any = create({}).set('__proto__.isAdmin', true).value;
+    expect(value.isAdmin).toBeUndefined();
+    expect(JSON.stringify(value)).toBe('{"__proto__":{"isAdmin":true}}');
+    expect(({} as any).isAdmin).toBeUndefined();
+
+    const source = JSON.parse('{"a":1,"__proto__":{"isAdmin":true}}');
+    expect((create(source).clone().value as any).isAdmin).toBeUndefined();
+    expect(create(source).set('__proto__', 2).value.a).toBe(1);
+    expect(JSON.stringify(create(JSON.parse('{"__proto__":1}')).flatten().value)).toBe(
+      '{"__proto__":1}'
+    );
+    const expanded: any = create(JSON.parse('{"__proto__.isAdmin":true}')).expand().value;
+    expect(expanded.isAdmin).toBeUndefined();
+  });
+
   test('#merge(), #separate()', () => {
     const nota = new Notation(structuredClone(o));
     nota.merge({

@@ -25,15 +25,6 @@ describe('utils (mutation-targeted)', () => {
     expect((cs as { valueOf(): symbol }).valueOf()).toBe(s);
   });
 
-  test('eachRight() iterates in reverse and stops on `false`', () => {
-    const seen: number[] = [];
-    utils.eachRight([1, 2, 3, 4], (v) => {
-      seen.push(v as number);
-      if (v === 3) return false;
-    });
-    expect(seen).toEqual([4, 3]); // reverse order, stopped after 3
-  });
-
   test('hasOwn() distinguishes objects, arrays and bad keys', () => {
     expect(utils.hasOwn({ a: 1 }, 'a')).toEqual(true);
     expect(utils.hasOwn({ a: 1 }, 'b')).toEqual(false);

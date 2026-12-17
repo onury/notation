@@ -256,6 +256,8 @@ In a glob list, you cannot have both object and array notations for **root level
 
 For example, `['[*]', '!x.y']` will throw because when you filter a source array with this glob list; `!x.y` will never match since the root `x` indicates an object property (e.g. `source.x`).
 
+For the same reason, `['*', '!password']` will throw if the source is an array: use `['[*]', '![*].password']` to filter an array of objects.
+
 ### Glob vs Data (Value) Integrity
 Each glob you use should conform with the given source object.
 
@@ -295,7 +297,7 @@ console.log(cloned.newProp); // ——» true
 > [!WARNING]
 > `Notation` expects a data object (or array) with enumerable properties. In addition to plain objects and arrays; supported cloneable property/value types are primitives (such as `String`, `Number`, `Boolean`, `Symbol`, `null` and `undefined`) and built-in types (such as `Date` and `RegExp`).
 >
-> Enumerable properties with types other than these (such as methods, special objects, custom class instances, etc) will be copied by reference. Non-enumerable properties will not be cloned.
+> Enumerable properties with types other than these (such as methods and special objects) will be copied by reference. An instance of a custom class is copied as a plain object. Non-enumerable properties will not be cloned.
 >
 > If you still need full clone support, you can use a library like lodash. e.g. `Notation.create(_.cloneDeep(source))`
 

@@ -45,9 +45,10 @@ describe('ac', () => {
       { id: 2, name: 'y', age: 31 },
       { id: 3, name: 'z', age: 32 }
     ];
-    filtered = notate(data2).filter(globs).value;
-    expect(filtered).toEqual(expect.any(Array));
-    expect(filtered.length).toEqual(data2.length);
+    // `!id` is for an object: it would not be taken out of the items
+    expect(() => notate(data2).filter(globs)).toThrow('The source is an array');
+    filtered = notate(data2).filter(['[*]', '![*].id']).value;
+    expect(filtered).toEqual(data2.map(({ name, age }) => ({ name, age })));
   });
 
   test('#filter() 2', () => {

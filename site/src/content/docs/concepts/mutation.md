@@ -39,9 +39,10 @@ copies:
 - built-ins `Date` and `RegExp`.
 
 :::caution
-Other enumerable values — functions, class instances, special objects — are
-copied **by reference**, not cloned. Non-enumerable properties and prototype
-chains are not preserved, and circular references aren't supported.
+Other enumerable values, such as functions and special objects (an `Error`, a
+`Map`), are copied **by reference**, not cloned. An instance of a custom class is
+copied as a plain object. Non-enumerable properties and prototype chains are not
+preserved, and circular references aren't supported.
 :::
 
 For a full structural clone, clone first with a dedicated library and wrap the

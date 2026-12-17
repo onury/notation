@@ -1,5 +1,6 @@
 import { Notation } from '../src/core/Notation.js';
 import { NotationGlob } from '../src/core/NotationGlob.js';
+import * as truth from './filter.truth.js';
 import { globs, holds, holdsStrictly, leaves, rng, source } from './globs.truth.js';
 
 const { normalize, union } = NotationGlob;
@@ -79,8 +80,8 @@ describe('what a glob list holds', () => {
   test('restrictive: a negated glob removes every match', () => {
     expect(normalize(['*.x.y', '!a'], true)).toEqual(['*.x.y', '!a.x.y']);
     expect(normalize(['*', '!a', 'a.b'], true)).toEqual(['*', '!a']);
+    expect(normalize(['*', '*.*.id', '!secret'], true)).toEqual(['*', '!secret']);
     expect(filter({ a: { x: { y: 1 } }, b: { x: { y: 2 } } }, ['*.x.y', '!a'], true)).toEqual({
-      a: { x: {} },
       b: { x: { y: 2 } }
     });
   });
@@ -168,5 +169,34 @@ describe('what a glob list holds', () => {
       if (left.length === both.length) count.fullUnion++;
     }
     expect(count.fullUnion / count.lists).toBeGreaterThan(0.97);
+  });
+
+  test('filter() over random data with any key, empty values and nulls', () => {
+    let mismatches = 0;
+    for (let seed = 1; seed <= 4000; seed++) {
+      const random = rng(seed * 104729);
+      const data = truth.data(random, 3);
+      const list = truth.globs(random, Array.isArray(data));
+      const text = list.map((g) => g.text);
+      const label = `${seed}: ${JSON.stringify(data)} ${JSON.stringify(text)}`;
+      const before = structuredClone(data);
+      [false, true].forEach((restrictive) => {
+        let expected: any;
+        try {
+          expected = truth.expected(data, list, restrictive);
+        } catch (error) {
+          if (error instanceof truth.Ambiguous) return;
+          if (!(error instanceof truth.Mismatch)) throw error;
+          mismatches++;
+          expect(() => filter(data, text, restrictive), label).toThrow('Integrity failed for glob');
+          return;
+        }
+        const result = filter(data, text, restrictive);
+        expect(result, label).toStrictEqual(expected);
+        expect(Object.getPrototypeOf(result), label).toBe(Object.getPrototypeOf(data));
+      });
+      expect(data, label).toStrictEqual(before);
+    }
+    expect(mismatches).toBeGreaterThan(20);
   });
 });

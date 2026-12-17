@@ -20,6 +20,18 @@ NotationGlob.normalize(['[*]', '!x.y']);
 `[*]` says the source is an array, while `!x.y` says `x` is an object property
 of the root — only one can be true.
 
+The list has to fit the source too. `!password` is a property of an object, so it
+would never match anything in an array:
+
+```js
+const users = [{ id: 1, password: 'x' }];
+Notation.create(users).filter(['*', '!password']);
+// » throws NotationError — the source is an array but the globs are for an object
+
+Notation.create(users).filter(['[*]', '![*].password']).value;
+// » [{ id: 1 }]
+```
+
 ## Glob vs. Value Integrity
 
 A negated glob with a trailing wildcard (`!x.*`) means *empty `x`'s contents but
@@ -51,6 +63,6 @@ Reach for `!x` to **remove** a property, and `!x.*` to **empty** it. Mixing them
 up against the wrong value type is the usual cause of an integrity error.
 :::
 
-[Strict mode](/notation/concepts/options/) tightens this further: emptying a
-`null`/`undefined` value with a trailing-wildcard negation also throws, rather
-than being skipped.
+A `null` or `undefined` value becomes the empty value the glob stands for: `{}`
+for `!x.*` and `[]` for `!x[*]`. [Strict mode](/notation/concepts/options/)
+tightens this further and throws for these too, and where there is no `x` at all.

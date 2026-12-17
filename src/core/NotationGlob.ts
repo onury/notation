@@ -4,6 +4,7 @@ import { utils } from '../utils.js';
 import type { INotationGlobInspection } from './INotationGlobInspection.js';
 import { Notation } from './Notation.js';
 import { NotationError } from './NotationError.js';
+import { ANY_INDEX, ANY_KEY, type IParsedGlob } from './pick.js';
 
 // http://www.linfo.org/wildcard.html
 // http://en.wikipedia.org/wiki/Glob_%28programming%29
@@ -130,7 +131,8 @@ export class NotationGlob {
   }
 
   /**
-   * Represents this glob in regular expressions.
+   * Represents this glob in regular expressions. It's case-insensitive, while
+   * `.test()` and filtering are not.
    * Note that the negation prefix (`!`) is ignored, if any.
    */
   get regexp(): RegExp {
@@ -240,8 +242,9 @@ export class NotationGlob {
    *
    * @example
    * const glob = NotationGlob.create;
-   * glob('x.*').intersect('!*.y')         // 'x.y'
-   * glob('x.*').intersect('!*.y', true)   // '!x.y'
+   * glob('x').intersect('*.y')            // 'x.y'
+   * glob('x.y').intersect('!*.y')         // 'x.y'
+   * glob('x.y').intersect('!*.y', true)   // '!x.y'
    */
   intersect(glob: string, restrictive: boolean = false): string | null {
     return NotationGlob._intersect(this.glob, glob, restrictive);
@@ -292,12 +295,16 @@ export class NotationGlob {
    * @param glob - Glob notation to be checked.
    */
   static hasMagic(glob: string): boolean {
-    return NotationGlob.isValid(glob) && (re.WILDCARDS.test(glob) || glob[0] === '!');
+    return (
+      NotationGlob.isValid(glob) &&
+      (glob[0] === '!' || _countWildcards(NotationGlob.split(glob)) > 0)
+    );
   }
 
   /**
    * Gets a regular expressions instance from the given glob notation.
-   * Note that the bang `!` prefix will be ignored if the given glob is negated.
+   * Note that the bang `!` prefix will be ignored if the given glob is negated
+   * and that the expression is case-insensitive.
    *
    * @param glob - Glob notation to be converted.
    *
@@ -306,30 +313,18 @@ export class NotationGlob {
    * @throws {NotationError} - If given notation glob is invalid.
    */
   static toRegExp(glob: string): RegExp {
-    if (!NotationGlob.isValid(glob)) {
-      throw new NotationError(`${ERR_INVALID} '${glob}'`);
-    }
-
-    let g = glob.indexOf('!') === 0 ? glob.slice(1) : glob;
-    g = utils
-      .pregQuote(g)
-      // `[*]` always represents array index e.g. `[1]`. so we'd replace
-      // `\[\*\]` with `\[\d+\]` but we should also watch for quotes: e.g.
-      // `["x[*]y"]`
-      .replace(/\\\[\\\*\\\](?=(?:[^"]|"[^"]*")*$)(?=(?:[^']|'[^']*')*$)/g, '\\[\\d+\\]')
-      // `*` within quotes (e.g. ['*']) is non-wildcard, just a regular star char.
-      // `*` outside of quotes is always JS variable syntax e.g. `prop.*`
-      // a dotted `.*` also matches a bracketed key, which takes no dot:
-      // `*.y` matches both `x.y` and `['prop/1'].y`.
-      .replace(
-        /\\\.\\\*(?=(?:[^"]|"[^"]*")*$)(?=(?:[^']|'[^']*')*$)/g,
-        `(?:\\.[a-z$_][a-z$_\\d]*|${sreKEY_BRACKET})`
-      )
-      .replace(
-        /\\\*(?=(?:[^"]|"[^"]*")*$)(?=(?:[^']|'[^']*')*$)/g,
-        `(?:[a-z$_][a-z$_\\d]*|${sreKEY_BRACKET})`
-      )
-      .replace(/\\\?/g, '.');
+    // note by note, so that a star (or a quote) in a quoted key is just a character.
+    const g = NotationGlob.split(glob)
+      .map((note, index) => {
+        // `[*]` always represents array index e.g. `[1]`.
+        if (note === '[*]') return '\\[\\d+\\]';
+        // a key in bracket notation takes no dot: `*.y` matches both `x.y` and
+        // `['prop/1'].y`.
+        if (note === '*') return `(?:${index > 0 ? '\\.' : ''}${sreJsVAR}|${sreKEY_BRACKET})`;
+        const name = utils.pregQuote(note).replace(/\\\?/g, '.');
+        return note[0] === '[' || index === 0 ? name : `\\.${name}`;
+      })
+      .join('');
 
     return new RegExp('^' + g + '(?:[\\[\\.].+|$)', 'i');
     // it should either end ($) or continue with a dot or bracket. So for
@@ -441,17 +436,17 @@ export class NotationGlob {
       // we'll only continue comparing if 0 is returned
       if (aIdxCompare !== 0) return aIdxCompare;
 
-      // count wildcards
-      const wildCountA = (a.absGlob.match(re.WILDCARDS) || []).length;
-      const wildCountB = (b.absGlob.match(re.WILDCARDS) || []).length;
-      if (wildCountA === wildCountB) {
+      // the one with a wildcard is looser
+      const hasWildA = _countWildcards(a.notes) > 0;
+      const hasWildB = _countWildcards(b.notes) > 0;
+      if (hasWildA === hasWildB) {
         // check for negation
         if (!a.isNegated && b.isNegated) return -1;
         if (a.isNegated && !b.isNegated) return 1;
         // both are negated or neither are, return alphabetical
         return a.absGlob < b.absGlob ? -1 : a.absGlob > b.absGlob ? 1 : 0;
       }
-      return wildCountA > wildCountB ? -1 : 1;
+      return hasWildA ? -1 : 1;
     }
 
     return a.notes.length < b.notes.length ? -1 : 1;
@@ -466,6 +461,9 @@ export class NotationGlob {
    * For instance; `store.address` comes before `store.address.street`. For
    * cases such as `prop.id` vs `!prop.id` which represent the same property;
    * the negated glob wins (comes last).
+   *
+   * Note that this is not exactly the order of precedence in filtering: there,
+   * a glob with less wildcards decides over one with more. See `.normalize()`.
    *
    * @param globList - The notation globs array to be sorted. The passed
    * array reference is modified.
@@ -521,29 +519,19 @@ export class NotationGlob {
    * normalize(['*', 'car.model', '!car.*'], true); // ["*", "!car.*"]
    */
   static normalize(globList: string | string[], restrictive: boolean = false): string[] {
-    const { _inspect, _covers, _overlap, _prune, _readingSort, _unique } = NotationGlob;
+    const { _covers, _overlap, _prune, _readingSort, _unique, _validate } = NotationGlob;
 
-    const original = utils.ensureArray<string>(globList);
-    // this also pre-validates each glob.
-    const inspected = original.map(_inspect);
-
-    // e.g. ['x.y.z', '[1].x', 'c'] » impossible! the tested source cannot
-    // be both an array and an object.
-    if (inspected.some((g) => g.isArrayGlob !== inspected[0].isArrayGlob)) {
-      throw new NotationError(
-        `Integrity failed. Cannot have both object and array notations for root level: ${JSON.stringify(original)}`
-      );
-    }
-
-    const globs = _readingSort(_unique(inspected.map((g) => g.glob)));
+    const globs = _readingSort(_unique(_validate(globList)));
     const positives = globs.filter((g) => g[0] !== '!');
     const negated = globs.filter((g) => g[0] === '!');
 
     if (restrictive) {
       // a negated glob removes every match, also of a more specific positive:
-      // remove the ones it covers, and spell out the overlap with the others.
+      // remove the ones it covers, and spell out the overlap with the others. one that
+      // another positive covers says nothing here.
       const list = positives
         .filter((p) => !negated.some((n) => _covers(n, p)))
+        .filter((p) => !positives.some((other) => other !== p && _covers(other, p)))
         .flatMap((p) => [p, ...negated.map((n) => _overlap(n, p))]);
       return _prune(_unique(list));
     }
@@ -561,6 +549,47 @@ export class NotationGlob {
       return overlaps.some((o) => after.some((p) => _overlap(p, o))) ? [g] : overlaps;
     });
     return _prune(_unique(list));
+  }
+
+  /**
+   * Gets a copy of the given globs, each one trimmed and without redundant trailing
+   * wildcards.
+   * @private
+   *
+   * @param globList - Glob, or globs array.
+   *
+   * @throws {NotationError} - If any item in globs list is invalid or the list is for
+   * both an object and an array.
+   */
+  private static _validate(globList: string | string[]): string[] {
+    const original = utils.ensureArray<string>(globList);
+    const inspected = original.map(NotationGlob._inspect);
+    // e.g. ['x.y.z', '[1].x', 'c'] » impossible! the tested source cannot
+    // be both an array and an object.
+    if (inspected.some((g) => g.isArrayGlob !== inspected[0].isArrayGlob)) {
+      throw new NotationError(
+        `Integrity failed. Cannot have both object and array notations for root level: ${JSON.stringify(original)}`
+      );
+    }
+    return inspected.map((g) => g.glob);
+  }
+
+  /**
+   * Gets the given globs as `Notation#filter()` reads them, in reading order.
+   * @private
+   *
+   * @param globList - Glob, or globs array.
+   */
+  static _parse(globList: string | string[]): IParsedGlob[] {
+    const { _readingSort, _unique, _validate, split } = NotationGlob;
+    return _readingSort(_unique(_validate(globList))).map((glob) => ({
+      glob,
+      isNegated: glob[0] === '!',
+      notes: split(glob).map((note) => {
+        if (note === '*') return ANY_KEY;
+        return note === '[*]' ? ANY_INDEX : utils.normalizeNote(note);
+      })
+    }));
   }
 
   /**
@@ -667,11 +696,15 @@ export class NotationGlob {
 
   /**
    * Gets the union from the given couple of glob arrays and returns a new
-   * array of globs.
+   * array of globs. It holds what either of them does; less, if that can't be
+   * written as a list, but never more.
+   *
+   * Note that each negated glob of one list is checked against each one of the
+   * other, so two long lists of negated wildcards can make a much longer union.
    * <ul>
    * <li>If the exact same element is found in both
    * arrays, one of them is removed to prevent duplicates.
-   * <br />example: `['!id', 'name'] ∪ ['!id']` unites to `['!id', 'name']`</li>
+   * <br />example: `['*', '!id'] ∪ ['*', '!id']` unites to `['*', '!id']`</li>
    * <li>If any non-negated item is covered by a glob in the same
    * or other array, the redundant item is removed.
    * <br />example: `['*', 'name'] ∪ ['email']` unites to `['*']`</li>
@@ -687,10 +720,10 @@ export class NotationGlob {
    *
    * @param globsA - First array of glob strings.
    * @param globsB - Second array of glob strings.
-   * @param [restrictive=false] - Whether negated items in each of the lists,
-   * strictly remove every match in themselves (not the cross list). This
-   * option is used when pre-normalizing each glob list and normalizing the
-   * final union list.
+   * @param [restrictive=false] - Whether negated items strictly remove every
+   * match. This option is used when pre-normalizing each glob list and
+   * normalizing the final union list; so what is still negated in the union
+   * also removes from what the other list holds.
    *
    * @example
    * const a = ['user.*', '!user.email', 'car.model', '!*.id'];

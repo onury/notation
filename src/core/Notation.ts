@@ -7,6 +7,7 @@ import type { INotationInspection } from './INotationInspection.js';
 import { DEFAULT_NOTATION_OPTIONS, type INotationOptions } from './INotationOptions.js';
 import { NotationError } from './NotationError.js';
 import { NotationGlob } from './NotationGlob.js';
+import { type IParsedGlob, isForArray, isWildcard, pick } from './pick.js';
 
 const ERR = {
   SOURCE: 'Invalid source. Expected a data object or array.',
@@ -233,9 +234,9 @@ export class Notation<
    * `Boolean`, `Symbol`, `null` and `undefined`) and built-in types (such as
    * `Date` and `RegExp`).
    *
-   * Enumerable properties with types other than these (such as methods,
-   * special objects, custom class instances, etc) will be copied by reference.
-   * Non-enumerable properties will not be cloned.
+   * Enumerable properties with types other than these (such as methods and
+   * special objects) will be copied by reference. An instance of a custom class
+   * is copied as a plain object. Non-enumerable properties will not be cloned.
    *
    * If you still need full clone support, you can use a library like lodash.
    * e.g. `Notation.create(_.cloneDeep(source))`
@@ -273,7 +274,7 @@ export class Notation<
   flatten(): this {
     const o: UnknownObject = {};
     this.each((notation, key, value) => {
-      o[notation] = value;
+      utils.setOwn(o, notation, value);
     });
     this._source = o;
     return this;
@@ -590,7 +591,7 @@ export class Notation<
         if (currentIsLast) {
           // if mode is "overwrite", assign the value.
           if (mode === 'overwrite') {
-            level[nCurrentNote] = value;
+            utils.setOwn(level, nCurrentNote, value);
           } else if (mode === 'insert') {
             if (type === 'array') {
               level.splice(nCurrentNote, 0, value);
@@ -615,7 +616,7 @@ export class Notation<
         // we don't have this property at this level so; if this is the
         // last level, we set the value if not, we set an empty
         // collection for the next level
-        level[nCurrentNote] = currentIsLast ? value : nextIsArrayNote ? [] : {};
+        utils.setOwn(level, nCurrentNote, currentIsLast ? value : nextIsArrayNote ? [] : {});
         level = level[nCurrentNote];
       }
     });
@@ -716,16 +717,24 @@ export class Notation<
    * Order of the globs does not matter; they will be logically sorted. Loose
    * globs will be processed first and verbose globs or normal notations will
    * be processed last. e.g. `[ "car.model", "*", "!car.*" ]` will be
-   * normalized and sorted as `[ "*", "!car" ]`.
+   * normalized and sorted as `[ "*", "!car.*", "car.model" ]`.
    *
    * Passing no parameters or passing a glob of `"!*"` or `["!*"]` will empty
    * the source object. See `NotationGlob` class for more information.
+   *
+   * The source is never changed. An object of any other type than the ones
+   * `#clone()` copies (e.g. an `Error`) is shared with it as is; if a glob
+   * excludes something in it, the result gets a copy without that.
    *
    * @param globList - Glob notation list to be processed.
    * @param [options] - Filter options.
    *
    * @returns - The current `Notation` instance (self). To get the filtered
    * value, call `.value` property on the instance.
+   *
+   * @throws {NotationError} - If any glob is invalid; if the globs exclude
+   * something from an object while the source is an array, or vice versa; or
+   * if a value that should be emptied (e.g. `!x.*`) is not an object or array.
    *
    * @example
    * const car = { brand: "Ford", model: { name: "Mustang", year: 1970 } };
@@ -737,216 +746,32 @@ export class Notation<
    * console.log(n.filter().value);                        // {} // —» equivalent to n.filter("!*")
    */
   filter(globList: string | string[], options: INotationFilterOptions = {}): this {
-    const { re } = utils;
-
-    // ensure array, normalize and sort the globs in logical order. this
-    // also concats the array first (to prevent mutating the original
-    // array).
-    const globs = NotationGlob._readingSort(
-      NotationGlob.normalize(globList, Boolean(options?.restrictive))
+    const strict = Boolean(this.options.strict);
+    const preserveIndices = Boolean(this.options.preserveIndices);
+    const restrictive = Boolean(options?.restrictive);
+    // in strict mode, a glob that should empty a value throws if there is no such value.
+    // normalizing leaves out the redundant ones first.
+    const globs = NotationGlob._parse(
+      strict ? NotationGlob.normalize(globList, restrictive) : globList
     );
-    const len = globs.length;
-    const empty = (this._isArray ? [] : {}) as S;
 
-    // if globs is "" or [""] or ["!*"] or ["![*]"] set source to empty and return.
-    if (len === 0 || (len === 1 && (!globs[0] || re.NEGATE_ALL.test(globs[0])))) {
-      this._source = empty;
-      return this;
-    }
-
-    const cloned = utils.cloneDeep(this.value);
-
-    const firstIsWildcard = re.WILDCARD.test(globs[0]);
-    // if globs only consist of "*" or "[*]"; set the "clone" as source and
-    // return.
-    if (len === 1 && firstIsWildcard) {
-      this._source = cloned;
-      return this;
-    }
-
-    let filtered: Notation;
-    // if the first item of sorted globs is "*" or "[*]" we set the source
-    // to the (full) "copy" and remove the wildcard from globs (not to
-    // re-process).
-    if (firstIsWildcard) {
-      filtered = new Notation(cloned, { preserveIndices: true });
-      globs.shift();
-    } else {
-      // otherwise we set an empty object or array source so that
-      // we can add notations/properties to it.
-      filtered = new Notation(empty, { preserveIndices: true });
-    }
-
-    // an item removed from an array leaves a hole until all globs are done, so
-    // that the indexes in the next globs still refer to the same items.
-    const holes = new Map<unknown[], Set<number>>();
-    const remove = (notation: string): INotationInspection => {
-      const parent = Notation.parent(notation);
-      const result = filtered.inspectRemove(notation);
-      if (result.has && result.parentIsArray) {
-        const list = (parent ? filtered.get(parent) : filtered.value) as unknown[];
-        const indexes = holes.get(list) ?? new Set();
-        holes.set(list, indexes.add(result.lastNoteNormalized as number));
-      }
-      return result;
-    };
-    // console.info('filtered:', filtered.value);
-
-    // iterate through globs
-    utils.each(globs, (globNotation: string): void | false => {
-      const g = new NotationGlob(globNotation);
-      const { glob, absGlob, isNegated, notes } = g;
-
-      let normalized: string;
-      let emptyValue: Collection | null = null;
-      let eType: string;
-
-      // check whether the glob ends with `.*` or `[*]` then remove
-      // trailing glob note and decide for empty value (if negated). for
-      // non-negated, trailing wildcards are already removed by
-      // normalization.
-      if (absGlob.slice(-2) === '.*') {
-        normalized = absGlob.slice(0, -2);
-        /* istanbul ignore else -- non-negated trailing wildcards are normalized away before here. */
-        if (isNegated) emptyValue = {};
-        eType = 'object';
-      } else if (absGlob.slice(-3) === '[*]') {
-        normalized = absGlob.slice(0, -3);
-        /* istanbul ignore else -- non-negated trailing wildcards are normalized away before here. */
-        if (isNegated) emptyValue = [];
-        eType = 'array';
-      } else {
-        normalized = absGlob;
-      }
-
-      // we'll check glob vs value integrity if emptyValue is set; and throw if needed.
-      // eslint-disable-next-line max-len, @typescript-eslint/no-non-null-assertion
-      const errGlobIntegrity = `Integrity failed for glob '${glob}'. Cannot set empty ${eType!} for '${normalized}' which has a type of `; // ...
-
-      // check if remaining normalized glob has no wildcard stars e.g.
-      // "a.b" or "!a.b.c" etc..
-      if (re.WILDCARDS.test(normalized) === false) {
-        if (isNegated) {
-          // inspect and directly remove the notation if negated.
-          // we need the inspection for the detailed error below.
-          const insRemove = remove(normalized);
-          // console.log('insRemove', insRemove);
-
-          // if original glob had `.*` at the end, it means remove
-          // contents (not itself). so we'll set an empty object.
-          // meaning `some.prop` (prop) is removed completely but
-          // `some.prop.*` (prop) results in `{}`. For array notation
-          // (`[*]`), we'll set an empty array.
-          // if there is nothing there, there is nothing to empty either.
-          if (emptyValue && (insRemove.has || this.options.strict)) {
-            // e.g. for glob `![0].x.*` we expect to set `[0].x = {}`
-            // but if `.x` is not an object (or array), we should fail.
-            const vType = insRemove.type;
-            const errMsg = errGlobIntegrity + `'${vType}'.`;
-            // in non-strict mode, only exceptions are `null` and
-            // `undefined`, for which we won't throw but we'll not
-            // set an empty obj/arr either.
-
-            const isValSet = utils.isset(insRemove.value);
-            // on critical type mismatch we throw
-            // or if original value is undefined or null in strict mode we throw
-            // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-            if ((isValSet && vType !== eType!) || (!isValSet && this.options.strict)) {
-              throw new NotationError(errMsg);
-            }
-            filtered.set(normalized, emptyValue, 'overwrite');
-          }
-        } else {
-          // directly set the same notation from the original
-          const insGet = this.inspectGet(normalized); // Notation.create(original).inspectGet ...
-          if (insGet.has) {
-            // a copy, never the source's own object: a later negated
-            // glob removes from `filtered` in place.
-            filtered.set(normalized, utils._cloneDeep(insGet.value), 'overwrite');
-          }
-        }
-
-        // move to the next
-        return;
-      }
-
-      // if glob has wildcard(s), we'll iterate through keys of the source
-      // object and see if (full) notation of each key matches the current
-      // glob.
-
-      // important! we will iterate with eachRight to prevent shifted
-      // indexes when removing items from arrays.
-      const reverseIterateIfArray = true;
-
-      _each(
-        this._source,
-        (originalNotation, _key, value): void | false => {
-          // console.info('» _each originalNotation:', originalNotation, '» key:', _key, '» value:', value);
-          const originalIsCovered = NotationGlob.create(normalized).covers(originalNotation);
-          // console.log('» normalized:', normalized, 'covers', originalNotation, '»', originalIsCovered);
-          if (!originalIsCovered) return; // break
-
-          if (this.options.strict && emptyValue) {
-            // since original is covered and we have emptyValue set (due
-            // to trailing wildcard), here we'll check value vs glob
-            // integrity; (only if we're in strict mode).
-
-            const vType = utils.type(value);
-            // types and number of levels are the same?
-            if (
-              vType !== eType &&
-              // we subtract 1 from number of levels bec. the last
-              // note is removed since we have emptyValue set.
-              Notation.split(originalNotation).length === notes.length - 1
-            ) {
-              throw new NotationError(errGlobIntegrity + `'${vType}'.`);
-            }
-          }
-
-          // iterating each note of original notation. i.e.:
-          // note1.note2.note3 is iterated from left to right, as:
-          // 'note1', 'note1.note2', 'note1.note2.note3' — in order.
-          Notation.eachNote(originalNotation, (levelNotation, _note, _index): void | false => {
-            if (g.test(levelNotation)) {
-              const levelLen = Notation.split(levelNotation).length;
-              if (isNegated && notes.length <= levelLen) {
-                // console.log('  » removing', levelNotation, 'of', originalNotation);
-                remove(levelNotation);
-                // we break and return early if removed bec. e.g. when
-                // 'note1.note2' (parent) of 'note1.note2.note3' is also removed,
-                // we no more have 'note3'.
-                return false;
-              }
-            }
-            // a negated glob only removes: what it doesn't match is left as is,
-            // be it in the result or removed from it by a previous glob.
-            if (!isNegated && levelNotation === originalNotation) {
-              // console.info('---> setting (c)', levelNotation, value, '\n     filtered:', JSON.stringify(filtered.value));
-              filtered.set(levelNotation, utils._cloneDeep(value), 'overwrite');
-            }
-          });
-        },
-        reverseIterateIfArray,
-        false,
-        null,
-        null,
-        true // keys that are not identifiers come as `['key']`, so the globs can parse them
+    // `*` and `[*]` both stand for the whole source, be it an object or an array. but
+    // then, what is excluded from it should be something that the source can have.
+    const isRoot = (g: IParsedGlob): boolean => g.notes.length === 1 && isWildcard(g.notes[0]);
+    const isHeld = globs.some((g) => !g.isNegated && isRoot(g));
+    if (isHeld && globs.some((g) => g.isNegated && isForArray(g) !== this._isArray)) {
+      const [source, other] = this._isArray ? ['an array', 'an object'] : ['an object', 'an array'];
+      throw new NotationError(
+        `Integrity failed. The source is ${source} but the globs are for ${other}: ${JSON.stringify(globList)}`
       );
-    });
+    }
 
-    // close the holes, unless a later glob has put the item back. higher index
-    // first, as removing an item shifts the ones after it.
-    holes.forEach((indexes, list) => {
-      [...indexes]
-        .sort((a, b) => b - a)
-        .forEach((index) => {
-          if (!(index in list)) list.splice(index, 1);
-        });
-    });
-
-    // finally set the filtered source value of our instance and
-    // return.
-    this._source = filtered.value;
+    this._source = pick(
+      this._source,
+      globs.filter((g) => g.isNegated || !isRoot(g)),
+      isHeld,
+      { restrictive, strict, preserveIndices }
+    ) as S;
 
     return this;
   }
@@ -1437,59 +1262,22 @@ export class Notation<
  *  @param collection - A data object or an array,he source.
  *  @param callback - A function to be executed on each iteration,
  *  with the following arguments: `(levelNotation, note, value, collection)`
- *  @param [reverseIfArray=false] - Set to `true` to iterate with
- *  `eachRight` to prevent shifted indexes when removing items from arrays.
- *  @param [byLevel=false] - Indicates whether to iterate notations by
- *  each level or by the end value.  For example, if we have a collection of
- *  `{a: { b: true } }`, and `byLevel` is set; the callback will be invoked on
- *  the following notations: `a`, `a.b`. Otherwise, it will be invoked only on
- *  `a.b`.
  *  @param [parentNotation] - Storage for parent (previous) notation.
  *  @param [topSource] - Storage for initial/main collection.
- *  @param [quoteKeys=false] - Indicates whether an object key that is not
- *  a valid identifier (e.g. `prop/1`) is given in bracket notation
- *  (`['prop/1']`), so the notation passed to the callback is a valid one.
  */
 function _each<O extends UnknownObject, A = unknown>(
   collection: O | A[],
   callback: NotationEachCallback,
-  reverseIfArray: boolean = false,
-  byLevel: boolean = false,
   parentNotation: string | undefined | null = null,
-  topSource: O | A[] | undefined | null = null,
-  quoteKeys: boolean = false
+  topSource: O | A[] | undefined | null = null
 ): void {
   const source = topSource || collection;
   // if (!utils.isCollection(collection)) throw ... // no need
-  utils.eachItem(
-    collection,
-    (value: unknown, keyOrIndex: string | number): void | false => {
-      const note =
-        typeof keyOrIndex === 'number'
-          ? `[${keyOrIndex}]`
-          : quoteKeys
-            ? utils.quoteNote(keyOrIndex)
-            : keyOrIndex;
-      const currentNotation = Notation.join([parentNotation as string, note]);
-      const isCollection = utils.isCollection(value);
-      // if it's not a collection we'll execute the callback. if it's a
-      // collection but byLevel is set, we'll also execute the callback.
-      if (!isCollection || byLevel) {
-        if (callback(currentNotation, note, value, source) === false) return false;
-      }
-      // deep iterating if collection
-      if (isCollection)
-        _each(
-          value as O | A[],
-          callback,
-          reverseIfArray,
-          byLevel,
-          currentNotation,
-          source,
-          quoteKeys
-        );
-    },
-    null,
-    reverseIfArray
-  );
+  utils.eachItem(collection, (value: unknown, keyOrIndex: string | number): void | false => {
+    const note = typeof keyOrIndex === 'number' ? `[${keyOrIndex}]` : keyOrIndex;
+    const currentNotation = Notation.join([parentNotation as string, note]);
+    // deep iterating if collection. otherwise, we'll execute the callback.
+    if (utils.isCollection(value)) _each(value as O | A[], callback, currentNotation, source);
+    else if (callback(currentNotation, note, value, source) === false) return false;
+  });
 }

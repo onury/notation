@@ -25,6 +25,9 @@ Notation.isValid('x.y-z');     // » false
 Notation.isValid('x["y-z"]');  // » true
 ```
 
+A key with a quote in it goes in the other kind of quotes: `x["it's"]`. There is no
+escape character; a backslash is part of the key.
+
 ## Array Indices
 
 Brackets with a number address array items:

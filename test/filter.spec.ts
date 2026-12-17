@@ -459,10 +459,158 @@ describe('Notation#filter()', () => {
     expect(filtered.a.d).not.toBe(d);
   });
 
-  test('#filter() » a wildcard glob drops an empty collection the exact glob keeps', () => {
-    // today's result, pinned (spike #7): the exact glob keeps `x: {}`, the wildcard does not.
-    expect(notate({ k: { x: {} } }).filter(['*.x']).value).toEqual({});
-    expect(notate({ k: { x: {} } }).filter(['k.x']).value).toEqual({ k: { x: {} } });
+  test('#filter() » an empty object or array is a value like any other', () => {
+    const data = () => ({ a: { x: {} }, b: { x: [] }, c: { x: 1 }, d: {} });
+    expect(notate(data()).filter(['*.x']).value).toEqual({
+      a: { x: {} },
+      b: { x: [] },
+      c: { x: 1 }
+    });
+    expect(notate(data()).filter(['a.x']).value).toEqual({ a: { x: {} } });
+    expect(notate(data()).filter(['*', '!*.x']).value).toEqual({ a: {}, b: {}, c: {}, d: {} });
+    expect(notate(data()).filter(['*', '!a.x', '!d']).value).toEqual({
+      a: {},
+      b: { x: [] },
+      c: { x: 1 }
+    });
+  });
+
+  test('#filter() » globs for an object do not pass an array, and vice versa', () => {
+    const list = [{ id: 1, password: 'x' }];
+    const filter = (data: any, globs: string[]) => notate(data).filter(globs).value;
+    expect(() => filter(list, ['*', '!password'])).toThrow(
+      'Integrity failed. The source is an array but the globs are for an object: ["*","!password"]'
+    );
+    expect(() => filter(list, ['*', '!*.password'])).toThrow('The source is an array');
+    expect(() => filter({ a: 1 }, ['[*]', '![*].a'])).toThrow('The source is an object');
+    expect(() => filter({ a: 1 }, ['[*]', '![0]'])).toThrow('The source is an object');
+    expect(filter(list, ['[*]', '![*].password'])).toEqual([{ id: 1 }]);
+    // nothing is excluded, or nothing is included
+    expect(filter(list, ['*'])).toEqual(list);
+    expect(filter(list, ['*', 'id'])).toEqual(list);
+    expect(filter(list, ['id', '!password'])).toEqual([]);
+    expect(filter(list, ['*', '!*'])).toEqual([]);
+    expect(filter({ a: 1 }, ['[0]'])).toEqual({});
+  });
+
+  test('#filter() » a `__proto__` key in the data is just a key', () => {
+    const data = () => JSON.parse('{"n":1,"__proto__":{"isAdmin":true,"x":2}}');
+    const filter = (globs: string[]): any => notate(data()).filter(globs).value;
+    const all = filter(['*', '!isAdmin']);
+    expect(all.isAdmin).toBeUndefined();
+    expect(Object.getPrototypeOf(all)).toBe(Object.prototype);
+    expect(Object.keys(all)).toEqual(['n', '__proto__']);
+    expect(JSON.stringify(filter(['*', '!__proto__']))).toBe('{"n":1}');
+    expect(JSON.stringify(filter(['*', '!*.isAdmin']))).toBe('{"n":1,"__proto__":{"x":2}}');
+    expect(JSON.stringify(filter(['__proto__.x']))).toBe('{"__proto__":{"x":2}}');
+    expect(filter(['*']).isAdmin).toBeUndefined();
+  });
+
+  test('#filter() » an object that is not cloned is shared, or copied without what is excluded', () => {
+    const error = Object.assign(new TypeError('no'), {
+      config: { token: 't', url: 'u', nested: { a: 1 } },
+      code: 1
+    });
+    (error.config as any).self = error; // it may well be circular
+    const data = { e: error, n: 1 };
+    const filter = (globs: string[]): any => notate(data).filter(globs).value;
+
+    expect(filter(['*', '!n']).e).toBe(error);
+    expect(filter(['*', '!*.missing']).e).toBe(error);
+    expect(filter(['*', '!e.config.missing']).e).toBe(error);
+
+    const { e } = filter(['*', '!e.config.token']);
+    expect(e).toBeInstanceOf(TypeError);
+    expect(e.message).toBe('no');
+    expect(e.code).toBe(1);
+    expect(Object.keys(e.config)).toEqual(['url', 'nested', 'self']);
+    expect(Object.keys(e)).toEqual(['config', 'code']);
+    e.config.url = 'changed';
+    e.config = 1;
+
+    expect(filter(['*', '!*.config']).e).not.toHaveProperty('config');
+    expect(filter(['*', '!e.config']).e).toBeInstanceOf(TypeError);
+    // not enumerable: only by its name
+    expect(Object.hasOwn(filter(['*', '!e.message']).e, 'message')).toBe(false);
+    expect(() => filter(['*', '!e.*'])).toThrow("type of 'error'");
+    // a part of it makes a plain object
+    expect(filter(['e.code', 'e.message'])).toEqual({ e: { code: 1, message: 'no' } });
+    expect(filter(['*.code'])).toEqual({ e: { code: 1 } });
+    expect(filter(['*.missing'])).toEqual({});
+    expect(filter(['*.code', '!*.code'])).toEqual({});
+
+    expect(error.message).toBe('no');
+    expect(error.config.token).toBe('t');
+    expect(error.config.url).toBe('u');
+  });
+
+  test('#filter() » what has no properties of its own to look into is kept as a whole', () => {
+    const bytes = new Uint8Array([1, 2]);
+    const map = new Map([['a', 1]]);
+    const text = new String('ab');
+    const data = { a: { bytes, map, text, date: new Date(0), fn: () => 1 } };
+    const { a } = notate(data).filter(['*', '!*.*.*']).value as any;
+    expect(a.bytes).toBe(bytes);
+    expect(a.map).toBe(map);
+    expect(a.text).toBe(text);
+    expect(a.date).toEqual(new Date(0));
+    expect(a.fn).toBe(data.a.fn);
+  });
+
+  test('#filter() » a property that is not enumerable is included only by its name', () => {
+    const data = Object.defineProperty({ a: 1 } as any, 'hidden', { value: { x: 1, y: 2 } });
+    const filter = (globs: string[], restrictive = false): any =>
+      notate({ o: data }).filter(globs, { restrictive }).value;
+    expect(filter(['*', '!o.b'])).toEqual({ o: { a: 1 } });
+    expect(filter(['*', '!o.hidden'])).toEqual({ o: { a: 1 } });
+    expect(filter(['*', 'o.hidden.x'])).toEqual({ o: { a: 1, hidden: { x: 1 } } });
+    expect(filter(['o.hidden.x'])).toEqual({ o: { hidden: { x: 1 } } });
+    expect(filter(['o.hidden', '!o.hidden.x'])).toEqual({ o: { hidden: { y: 2 } } });
+    expect(filter(['o.hidden', '!o'], true)).toEqual({});
+  });
+
+  test('#filter() » a string is not an array', () => {
+    const filter = (globs: string[]) => notate({ a: 'secret' }).filter(globs).value;
+    expect(filter(['*', '!a[0]'])).toEqual({ a: 'secret' });
+    expect(filter(['*', '!a.length'])).toEqual({ a: 'secret' });
+    expect(filter(['a[0]'])).toEqual({});
+  });
+
+  test('#filter() » `preserveIndices`', () => {
+    const filter = (data: any, globs: string[]): any =>
+      notate(data, { preserveIndices: true }).filter(globs).value;
+    const result = filter([0, 1, 2], ['[*]', '![1]', '![2]']);
+    expect(result).toHaveLength(3);
+    expect(Object.keys(result)).toEqual(['0']);
+    expect(Object.keys(filter({ x: [0, 1, 2] }, ['x[*]', '!x[0]']).x)).toEqual(['1', '2']);
+  });
+
+  test('#filter() » only the glob as it is given throws for a value it can not empty', () => {
+    const filter = (data: any, globs: string[], strict = false): any =>
+      notate(data, { strict }).filter(globs).value;
+    expect(filter({ p: 's' }, ['p', '!*.*'])).toEqual({ p: 's' });
+    expect(() => filter({ p: 's' }, ['p', '!p.*'])).toThrow(
+      "Integrity failed for glob '!p.*'. Cannot set empty object for 'p' which has a type of 'string'."
+    );
+    expect(() => filter({ p: {} }, ['p', '!p[*]'])).toThrow("Cannot set empty array for 'p'");
+    // what is held of `p` is a part that can't be in an array
+    expect(filter({ p: { x: 1 } }, ['p.x', '!p[*]'])).toEqual({ p: { x: 1 } });
+    expect(() => filter({ p: 's' }, ['*', '!*.*'], true)).toThrow('Integrity failed');
+    expect(filter({ p: {}, q: [1] }, ['*', '!*.*'], true)).toEqual({ p: {}, q: [1] });
+    expect(() => filter({ p: {} }, ['*', '!p.x.*'], true)).toThrow("type of 'undefined'");
+    expect(() => filter({ p: {} }, ['*', '!p.x[*]'], true)).toThrow('Cannot set empty array');
+    expect(filter({ p: {} }, ['*', '!*.x.*'], true)).toEqual({ p: {} });
+  });
+
+  test('#filter() » restrictive: an excluded object leaves nothing behind', () => {
+    const data = { secret: { billing: { id: 1 }, hr: { id: 2 } }, ok: { a: { id: 3 } } };
+    const filter = (globs: string[]) => notate(data).filter(globs, { restrictive: true }).value;
+    expect(filter(['*', '*.*.id', '!secret'])).toEqual({ ok: data.ok });
+    expect(filter(['*.*.id', '!secret'])).toEqual({ ok: data.ok });
+    expect(filter(['*.*.id', '!secret.hr.*'])).toEqual({
+      secret: { billing: { id: 1 }, hr: {} },
+      ok: data.ok
+    });
   });
 
   describe('#filter() » a wildcard glob over a source with keys that are not identifiers (#47)', () => {
@@ -527,6 +675,24 @@ describe('Notation#filter()', () => {
         const src = { [key]: { a: 1, b: 2 }, z: { b: 3 } };
         expect(notate(src).filter(['*', '!*.b']).value).toEqual({ [key]: { a: 1 }, z: {} });
       });
+    });
+
+    test('a key that can be written in neither quote', () => {
+      const src = { 'x\'].y"].z': { ssn: 1, a: 2 }, ok: { ssn: 3 } };
+      expect(notate(src).filter(['*', '!*.ssn']).value).toEqual({
+        'x\'].y"].z': { a: 2 },
+        ok: {}
+      });
+    });
+
+    test('a glob with a key that has a single quote in it, after a wildcard', () => {
+      const src = () => ({ u: { a: { k: { "it's": 1, b: 2 } } }, w: { "it's": 3 } });
+      expect(notate(src()).filter(['*', '!*["it\'s"]']).value).toEqual({ ...src(), w: {} });
+      expect(notate(src()).filter(['*', "!['u'].*['k'][\"it's\"]"]).value).toEqual({
+        ...src(),
+        u: { a: { k: { b: 2 } } }
+      });
+      expect(notate([{ "it's": 1 }]).filter(['[*]', '![*]["it\'s"]']).value).toEqual([{}]);
     });
 
     test('a key with a line break', () => {

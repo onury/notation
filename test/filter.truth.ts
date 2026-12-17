@@ -1,0 +1,150 @@
+/**
+ *  Random data and glob lists, and what `filter()` should give for them, worked out
+ *  here value by value and without the library.
+ */
+
+type Key = string | number;
+const KEY = Symbol('*');
+const INDEX = Symbol('[*]');
+
+/** A glob as notes, next to the string it's written as. */
+export interface IGlob {
+  isNegated: boolean;
+  notes: (Key | symbol)[];
+  text: string;
+}
+
+const KEYS = ['a', 'b', "it's", 'a"]b', "x'].y", '', '__proto__', 'a/b', '1', '*'];
+const VALUES = [1, 's', null, undefined, false];
+
+type Random = () => number;
+const pick = <T>(random: Random, list: T[]): T => list[(random() * list.length) | 0];
+
+/** A random value: an object, an array (either may be empty) or a primitive. */
+export function data(random: Random, depth: number, isRoot = true): any {
+  const r = isRoot ? 0.5 + random() / 2 : random();
+  if (depth === 0 || r < 0.25) return pick(random, VALUES);
+  if (r < 0.5 || (isRoot && r > 0.9)) {
+    return Array.from({ length: (random() * 4) | 0 }, () => data(random, depth - 1, false));
+  }
+  const object = {};
+  Array.from({ length: (random() * 4) | 0 }, () => pick(random, KEYS)).forEach((key) => {
+    const value = data(random, depth - 1, false);
+    Object.defineProperty(object, key, {
+      value,
+      enumerable: true,
+      writable: true,
+      configurable: true
+    });
+  });
+  return object;
+}
+
+function write(random: Random, note: Key | symbol, isFirst: boolean): string {
+  if (note === INDEX) return '[*]';
+  if (typeof note === 'number') return `[${note}]`;
+  if (note === KEY) return isFirst ? '*' : '.*';
+  const key = note as string;
+  if (/^[a-z]+$/.test(key) && random() < 0.7) return isFirst ? key : `.${key}`;
+  // the quote that does not end the key early
+  const quotes = [`"`, `'`].filter((q) => !key.includes(`${q}]`));
+  const q = pick(random, quotes);
+  return `[${q}${key}${q}]`;
+}
+
+/** A random list of up to 5 globs. */
+export function globs(random: Random, isForArray: boolean): IGlob[] {
+  const key = (): Key | symbol => (random() < 0.3 ? KEY : pick(random, KEYS));
+  const index = (): Key | symbol => (random() < 0.4 ? INDEX : (random() * 3) | 0);
+  const glob = (): IGlob => {
+    const notes = Array.from({ length: 1 + ((random() * 3) | 0) }, (_, i) =>
+      (i === 0 ? isForArray : random() < 0.3) ? index() : key()
+    );
+    const isNegated = random() < 0.45;
+    const text = notes.map((n, i) => write(random, n, i === 0)).join('');
+    return { isNegated, notes, text: (isNegated ? '!' : '') + text };
+  };
+  const list = Array.from({ length: 1 + ((random() * 4) | 0) }, glob);
+  const root = isForArray ? INDEX : KEY;
+  const all = { isNegated: false, notes: [root], text: isForArray ? '[*]' : '*' };
+  return random() < 0.5 ? [all, ...list] : list;
+}
+
+const isWild = (note: Key | symbol): boolean => typeof note === 'symbol';
+const covers = (notes: (Key | symbol)[], path: Key[]): boolean =>
+  notes.length <= path.length &&
+  notes.every((n, i) => n === path[i] || n === (typeof path[i] === 'number' ? INDEX : KEY));
+
+/** Stand for no value: not asked for, or asked for and excluded. */
+const NONE = Symbol('none');
+const REMOVED = Symbol('removed');
+
+/** Thrown when the list asks to empty what can't be. */
+export class Mismatch extends Error {}
+/** Thrown when the rules allow more than one result. */
+export class Ambiguous extends Error {}
+
+export function expected(source: any, globList: IGlob[], restrictive: boolean): any {
+  // trailing wildcards say nothing more on a glob that is not negated
+  const list = globList.map((g) => {
+    const notes = g.notes.slice();
+    while (!g.isNegated && notes.length > 1 && isWild(notes[notes.length - 1])) notes.pop();
+    return { ...g, notes };
+  });
+  const isSame = (a: any[], b: any[]): boolean =>
+    a.length === b.length && a.every((n, i) => n === b[i]);
+  const positives = list.filter(
+    (g) => !g.isNegated && !list.some((n) => n.isNegated && isSame(n.notes, g.notes))
+  );
+  const negated = list.filter((g) => g.isNegated);
+  const rank = (g: IGlob): number =>
+    g.notes.length * 100 - g.notes.filter(isWild).length * 10 + (g.isNegated ? 0 : 1);
+  const best = (globs: IGlob[]): number => Math.max(-1, ...globs.map(rank));
+
+  const build = (value: any, path: Key[]): any => {
+    const plus = positives.filter((g) => covers(g.notes, path));
+    const minus = negated.filter((g) => covers(g.notes, path));
+    const isExcluded = minus.length > 0 && (restrictive || best(minus) > best(plus));
+    const isHeld = plus.length > 0 && !isExcluded;
+    const none = plus.length > 0 ? REMOVED : NONE;
+    const isCollection = typeof value === 'object' && value !== null;
+
+    if (isHeld) {
+      // `!x.*` where `x` is neither an object nor nothing
+      const type = Array.isArray(value) ? INDEX : isCollection ? KEY : undefined;
+      const empties = negated
+        .filter((g) => g.notes.length === path.length + 1 && covers(g.notes.slice(0, -1), path))
+        .filter((g) => !g.notes.slice(0, -1).some(isWild))
+        .map((g) => g.notes[path.length])
+        .filter((last) => isWild(last) && last !== type);
+      if (empties.length > 0) {
+        if (value !== null && value !== undefined) throw new Mismatch();
+        // `!x.*` and `!x[*]` both: either will do
+        if (new Set(empties).size > 1) throw new Ambiguous();
+        return empties[0] === KEY ? {} : [];
+      }
+    }
+    if (!isCollection) return isHeld ? value : none;
+
+    const keys: Key[] = Array.isArray(value) ? [...value.keys()] : Object.keys(value);
+    const items = keys.map((key) => ({ key, got: build(value[key], [...path, key]) }));
+    const isThere = items.some(({ got }) => got !== NONE && (got !== REMOVED || !isExcluded));
+    if (!isHeld && !isThere) return none;
+    if (!Array.isArray(value)) {
+      const entries = items.filter(({ got }) => got !== NONE && got !== REMOVED);
+      return Object.fromEntries(entries.map(({ key, got }) => [key, got]));
+    }
+    // what is removed leaves no hole, what is not asked for does (unless it's the last)
+    const result: any[] = [];
+    let index = 0;
+    items.forEach(({ got }) => {
+      if (got === REMOVED) return;
+      if (got !== NONE) result[index] = got;
+      index++;
+    });
+    return result;
+  };
+  const isArray = Array.isArray(source);
+  const result = build(source, []);
+  return result === NONE || result === REMOVED ? (isArray ? [] : {}) : result;
+}

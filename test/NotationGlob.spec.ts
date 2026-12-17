@@ -91,6 +91,8 @@ describe('NotationGlob', () => {
     expect(hasMagic('[*]')).toEqual(true);
     expect(hasMagic('x.*')).toEqual(true);
     expect(hasMagic('[*].x.y.*')).toEqual(true);
+    expect(hasMagic('*["it\'s"]')).toEqual(true);
+    expect(hasMagic('x["*"]')).toEqual(false);
     expect(hasMagic('')).toEqual(false);
     // @ts-expect-error: testing null
     expect(hasMagic(null)).toEqual(false); // invalid
@@ -128,6 +130,10 @@ describe('NotationGlob', () => {
     expect(re('x.*').test("x['a-b']")).toEqual(true);
     expect(re('x.*').test("x['a-b'].z")).toEqual(true);
     expect(re('x[*].*').test("x[0]['a b']")).toEqual(true);
+    // a quote in a key says nothing about the wildcards
+    expect(re('*["it\'s"]').test('a["it\'s"]')).toEqual(true);
+    expect(re('["it\'s"].*.x').test('["it\'s"].a.x')).toEqual(true);
+    expect(re('["it\'s"].*.x').test('["it\'s"].a.y')).toEqual(false);
     // still no match where the glob does not reach
     expect(re('*.y').test("['prop/1'].z")).toEqual(false);
     expect(re('x.*').test("y['a-b']")).toEqual(false);
@@ -208,6 +214,9 @@ describe('NotationGlob', () => {
     expect(compare('[*].x', 'a.*')).toEqual(1);
     expect(compare('*.x.*', 'x.*')).toEqual(1);
     expect(compare('*.x.y', 'x.y')).toEqual(1);
+    // whether there is a wildcard counts here, not how many: the negated comes last
+    expect(compare('!a.*.*', '*.b.c')).toEqual(1);
+    expect(compare('*["it\'s"]', 'a.b')).toEqual(-1);
 
     expect(compare('a.*', 'a.b[1]')).toEqual(-1);
     expect(compare('a.b', 'a[*]')).toEqual(1);

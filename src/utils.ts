@@ -17,8 +17,6 @@ const ARRAY_NOTE = /^\[(\d+)\]$/;
 const ARRAY_GLOB_NOTE = /^\[(\d+|\*)\]$/;
 const OBJECT_BRACKETS = /^\[(?:'([\s\S]*)'|"([\s\S]*)"|`([\s\S]*)`)\]$/;
 const WILDCARD = /^(\[\*\]|\*)$/;
-// matches `*` and `[*]` if outside of quotes.
-const WILDCARDS = /(\*|\[\*\])(?=(?:[^"]|"[^"]*")*$)(?=(?:[^']|'[^']*')*$)/;
 // matches trailing wildcards at the end of a non-negated glob.
 // e.g. `x.y.*[*].*` » $1 = `x.y`, $2 = `.*[*].*`
 const NON_NEG_WILDCARD_TRAIL = /^(?!!)(.+?)(\.\*|\[\*\])+$/;
@@ -34,7 +32,6 @@ export const utils = {
     ARRAY_GLOB_NOTE,
     OBJECT_BRACKETS,
     WILDCARD,
-    WILDCARDS,
     NON_NEG_WILDCARD_TRAIL,
     NEGATE_ALL
   },
@@ -88,6 +85,21 @@ export const utils = {
     return false;
   },
 
+  // sets an own property. assigning to `__proto__` would set the prototype of the
+  // object instead, so anything in it would be readable on the object itself.
+  setOwn: (object: object, key: string | number, value: unknown): void => {
+    if (key === '__proto__') {
+      Object.defineProperty(object, key, {
+        value,
+        enumerable: true,
+        writable: true,
+        configurable: true
+      });
+    } else {
+      (object as UnknownObject)[key] = value;
+    }
+  },
+
   _cloneDeep: (collection: unknown): unknown => {
     const t = utils.type(collection);
 
@@ -117,7 +129,7 @@ export const utils = {
         const copy = {};
         // only enumerable string keys
         Object.keys(collection as UnknownObject).forEach((k) => {
-          copy[k] = utils._cloneDeep((collection as UnknownObject)[k]);
+          utils.setOwn(copy, k, utils._cloneDeep((collection as UnknownObject)[k]));
         });
         return copy;
       }
@@ -144,17 +156,6 @@ export const utils = {
     }
   },
 
-  eachRight: <T = unknown>(
-    array: T[],
-    callback: ArrayEachCallbackEE<T>,
-    context?: unknown
-  ): void => {
-    let index = array.length;
-    while (index--) {
-      if (callback.apply(context, [array[index], index, array]) === false) return;
-    }
-  },
-
   eachProp: <T extends UnknownObject>(
     object: T,
     callback: ObjectEachCallbackEE<T>,
@@ -171,15 +172,10 @@ export const utils = {
   eachItem: <O extends UnknownObject, A = unknown>(
     collection: O | A[],
     callback: ObjectEachCallbackEE<O> | ArrayEachCallbackEE<A>,
-    context?: unknown,
-    reverseIfArray: boolean = false
+    context?: unknown
   ): void => {
     if (Array.isArray(collection)) {
-      // important! we should iterate with eachRight to prevent shifted
-      // indexes when removing items from arrays.
-      return reverseIfArray
-        ? utils.eachRight(collection as A[], callback as ArrayEachCallbackEE<A>, context)
-        : utils.each(collection as A[], callback as ArrayEachCallbackEE<A>, context);
+      return utils.each(collection as A[], callback as ArrayEachCallbackEE<A>, context);
     }
 
     return utils.eachProp(collection, callback as ObjectEachCallbackEE<O>, context);
@@ -201,15 +197,6 @@ export const utils = {
   removeTrailingWildcards: (glob: string): string =>
     // glob.replace(/(.+?)(\.\*|\[\*\])*$/, '$1')
     glob.replace(NON_NEG_WILDCARD_TRAIL, '$1'),
-
-  // gives an object key as a note: as is when it is a valid identifier,
-  // otherwise in bracket notation, e.g. `prop/1` » `['prop/1']`. a key with
-  // an apostrophe takes double quotes, unless it holds `"]` (the closing pair
-  // of double quotes), e.g. `it's` » `["it's"]`, `x'"]y` » `['x'"]y']`.
-  quoteNote: (key: string): string => {
-    if (VAR.test(key)) return key;
-    return key.includes("'") && !key.includes('"]') ? `["${key}"]` : `['${key}']`;
-  },
 
   normalizeNote: (note: string): string | number => {
     if (VAR.test(note)) return note;

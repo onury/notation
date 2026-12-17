@@ -44,7 +44,7 @@ describe('utils', () => {
     expect(copy2).toEqual([o]);
   });
 
-  test('.each(), .eachRight()', () => {
+  test('.each()', () => {
     const a = [1, 2, 3, 4];
 
     let out: number[] = [];
@@ -56,29 +56,10 @@ describe('utils', () => {
     });
     expect(out).toEqual(a);
 
-    out = [];
-    utils.eachRight(a, (value, index, list) => {
-      expect(value).toEqual(a[index]);
-      expect(index).toEqual(a[index] - 1);
-      expect(a).toEqual(list);
-      out.push(value);
-    });
-    expect(out).toEqual(a.reverse());
-
     // break out / return early test
     out = [];
     utils.each(a, (value, index): void | false => {
       if (index <= 1) {
-        out.push(value);
-      } else {
-        return false;
-      }
-    });
-    expect(out.length).toEqual(2);
-
-    out = [];
-    utils.eachRight(a, (value, index): void | false => {
-      if (index > 1) {
         out.push(value);
       } else {
         return false;
@@ -140,17 +121,19 @@ describe('utils', () => {
     expect(utils.pregQuote('x y z 1 2 3')).toEqual('x y z 1 2 3');
   });
 
-  test('.quoteNote()', () => {
-    expect(utils.quoteNote('a')).toEqual('a');
-    expect(utils.quoteNote('$_x1')).toEqual('$_x1');
-    expect(utils.quoteNote('prop/1')).toEqual("['prop/1']");
-    expect(utils.quoteNote('1')).toEqual("['1']");
-    expect(utils.quoteNote("it's")).toEqual('["it\'s"]');
-    // the quote whose closing pair is not in the key
-    expect(utils.quoteNote('x\'"]y')).toEqual("['x'\"]y']");
-    expect(utils.quoteNote("a']b")).toEqual('["a\']b"]');
-    expect(utils.quoteNote('a"]b')).toEqual("['a\"]b']");
-    expect(utils.quoteNote('')).toEqual("['']");
+  test('.setOwn()', () => {
+    const o: any = {};
+    utils.setOwn(o, 'a', 1);
+    utils.setOwn(o, '__proto__', { x: 1 });
+    expect(o.x).toBeUndefined();
+    expect(Object.getOwnPropertyDescriptor(o, '__proto__')).toEqual({
+      value: { x: 1 },
+      enumerable: true,
+      writable: true,
+      configurable: true
+    });
+    expect(Object.keys(o)).toEqual(['a', '__proto__']);
+    expect((utils.cloneDeep(o) as any).x).toBeUndefined();
   });
 
   test('.hasOwn() » an empty-string key on an object', () => {

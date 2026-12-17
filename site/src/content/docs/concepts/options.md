@@ -55,6 +55,9 @@ Notation.create([0, 1, 2], { preserveIndices: true }).remove('[1]').value;
 // » [0, <empty>, 2]
 ```
 
+The same goes for the items that [`filter()`](/notation/concepts/filtering/)
+excludes.
+
 ## `NotationError`
 
 All thrown errors are instances of `NotationError` (a subclass of `Error`), so

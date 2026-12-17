@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file. The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/) and this project adheres to [Semantic Versioning](http://semver.org).
 
+## Unreleased
+
+### Fixed
+- `filter()` builds its result in one pass over the source, taking only what the globs hold. It used to copy the source, then remove from the copy, which caused most of the below. It's also several times faster on large data.
+- `filter()` no longer lets an excluded value be read through a `__proto__` key in the source (as `JSON.parse()` can make). With `['*', '!isAdmin']`, filtering `{"__proto__": {"isAdmin": true}}` gave an object whose `isAdmin` was `true`. Such a key is now copied as any other; also by `clone()`, `set()`, `merge()`, `expand()` and `flatten()`.
+- `filter()` no longer changes the source when there is an object in it that isn't cloned, such as an `Error`: `!error.config` deleted `config` from the source's own error. The result now has a copy of it, without `config`.
+- A wildcard glob now matches a value that is an empty object or array. `['*', '!*.x']` left `x` in if it was `{}` or `[]`, and `['*.x']` left it out.
+- A negated wildcard glob now reaches under any key. It missed a key that holds both `']` and `"]`.
+- A glob with an apostrophe in a quoted key after a wildcard (`!*["it's"]`) works. It threw, or matched nothing. This goes for `hasMagic()`, `toRegExp()` and the `regexp` getter too.
+- In restrictive mode, an excluded object no longer leaves its keys behind. `['*', '*.*.id', '!secret']` returned `secret` with empty objects in it (since 3.0.5).
+- `filter()` honors the `preserveIndices` option.
+- `filter()` no longer reads a string as an array: `!a[0]` threw a `TypeError` if `a` was a string.
+- `filter()` no longer throws an integrity error for a glob that isn't in the list: `['p', '!*.*']` threw for `!p.*` if `p` was a string.
+
+### Changed
+- `filter()` throws if the source is an array and the list excludes a property of an object, or vice versa. `['*', '!password']` on an array of objects returned everything, passwords included. Use `['[*]', '![*].password']` instead.
+
+### Security
+- If you use `filter()` to strip data that others can shape (e.g. a request body), upgrade: most of the cases above returned a value that a negated glob excludes. All but the one in restrictive mode are in every earlier 3.x version.
+
 ## 3.0.5 (2026-12-17)
 
 ### Fixed
@@ -12,7 +32,7 @@ All notable changes to this project will be documented in this file. The format 
 - `filter()` takes an array index as the one in the source. Removing `items[0]` shifted the rest, so a `!items[1].a` next to it missed its item and hit the next one.
 - `filter()` no longer adds an empty object or array where there is nothing to empty: `!a.b.*` over `{ a: 'x' }` turned `a` into `{ b: {} }`.
 - Globs that are the same but written differently (`a.b`, `a['b']`, `a["b"]`) are now seen as duplicates.
-- In restrictive mode, a negated glob now also removes its part of a glob that only overlaps it: `['*.x.y', '!a']` kept `a.x.y`.
+- In restrictive mode, a duplicate no longer lets an excluded value through: `['*', '*', '!a']` kept `a`.
 - Between two globs with the same number of levels, the one with fewer wildcards is now consistently the more specific one: `['*.*.x', '!a.p.*']` no longer includes `a.p.x`. If that is equal too, the one that is not negated wins, as before.
 
 ### Changed
@@ -20,6 +40,7 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Security
 - If you use `filter()` to strip data, check the lists that match the cases above: they returned fields that a negated glob excludes.
+- Some lists hold more than before, as their globs say. A `*` is for a key, so it no longer takes anything from an array item: `['list[0]', '!*.*.ssn']` now includes `list[0].ssn`; to exclude it, use `!*[*].ssn`. And with `['*', 'a', '!*']`, `a` is included.
 
 ## 3.0.4 (2026-12-10)
 
