@@ -153,7 +153,9 @@ export function pick(
     const list: unknown[] = [];
     deeper.forEach((g) => {
       const index = g.notes[depth];
-      if (typeof index === 'number' && isExactTo(g, depth) && index in object) {
+      // (only its content: a number key past its length is just a property)
+      const isItem = typeof index === 'number' && index < Number(object.length);
+      if (isItem && isExactTo(g, depth) && index in object) {
         list[index] = object[index];
       }
     });
@@ -390,7 +392,6 @@ function hiddenKeysOf(object: object, globs: IParsedGlob[], depth: number): Set<
  * wildcard before, only what is data: every function has a `name`.
  */
 function reaches(value: unknown, g: IParsedGlob, depth: number): boolean {
-  if (depth === g.notes.length) return true;
   // `!x.*` for an `x` that can't be emptied (an integrity error elsewhere)
   const isEmptying = depth === g.notes.length - 1 && isWildcard(g.notes[depth]);
   if (isEmptying && isExact(g) && Object(value) !== value) return utils.isset(value);
@@ -398,7 +399,9 @@ function reaches(value: unknown, g: IParsedGlob, depth: number): boolean {
   const object = (typeof value === 'string' ? Object(value) : value) as UnknownObject;
   if (Object(object) !== object) return false;
   const note = g.notes[depth];
-  const isIn = (key: Key): boolean => reaches(object[key], g, depth + 1);
+  // (what is at the end of the path is not read: a getter would run)
+  const isIn = (key: Key): boolean =>
+    depth + 1 === g.notes.length || reaches(object[key], g, depth + 1);
   // a wildcard doesn't look into what isn't plain data, as a `Decimal` or a `Map`
   if (isWildcard(note) && kindOf(object) !== 'plain') return false;
   if (note === ANY_INDEX) return Array.isArray(object) && object.some((_, index) => isIn(index));
@@ -419,7 +422,12 @@ function reaches(value: unknown, g: IParsedGlob, depth: number): boolean {
  */
 function isPartOf(object: UnknownObject, key: Key): boolean {
   if (!(key in object)) return false;
-  return !hasContent(object) || Object.hasOwn(object, key) || typeof object[key] !== 'function';
+  if (!hasContent(object) || Object.hasOwn(object, key)) return true;
+  // found by its descriptor, so that a getter doesn't run
+  let proto = Object.getPrototypeOf(object);
+  while (!Object.hasOwn(proto, key)) proto = Object.getPrototypeOf(proto);
+  const { value } = Object.getOwnPropertyDescriptor(proto, key) as PropertyDescriptor;
+  return typeof value !== 'function';
 }
 
 function integrityError(g: IParsedGlob, expected: string, type: string): NotationError {

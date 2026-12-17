@@ -22,7 +22,7 @@ All notable changes to this project will be documented in this file. The format 
 - `filter()` honors the `preserveIndices` option.
 - A trailing wildcard after a quoted key with a line break in it (`['a\nb'].*`) is the same as the key alone.
 - Excluding a character of a string (`!a[0]`) or an item of a buffer throws a `NotationError`, not a `TypeError`. A method every string or buffer has is not a part of one: `!a.link` leaves a string `a` as it is.
-- `filter()` and `clone()` no longer throw a `TypeError` for an object whose type tag is empty.
+- `filter()` and `clone()` no longer throw a `TypeError` for an object whose type tag is empty. It's copied as a plain object, as one with no tag is.
 - `filter()` no longer throws an integrity error for a glob that isn't in the list: `['p', '!*.*']` threw for `!p.*` if `p` was a string.
 
 ### Security

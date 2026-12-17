@@ -760,6 +760,48 @@ describe('Notation#filter()', () => {
       expect(filter({ v: [[1, 2]] }, 'v[*][0]')).toEqual({ v: [[1]] });
     });
 
+    test('the content of a text stops at its length, and a getter is not run to find it', () => {
+      const s = Object.assign(new String('a'), { 5: 'x' });
+      expect(filter({ s }, 's[5]')).toEqual({});
+      expect(filter({ s }, 's[0]')).toEqual({ s: ['a'] });
+      let calls = 0;
+      Object.defineProperty(String.prototype, 'zzGetter', {
+        configurable: true,
+        get() {
+          calls++;
+          throw new Error('run');
+        }
+      });
+      try {
+        expect(() => filter({ v: 'a' }, '*', '!v.zzGetter')).toThrow(refused);
+        expect(calls).toBe(0);
+      } finally {
+        delete (String.prototype as any).zzGetter;
+      }
+    });
+
+    test('a type tag whose first word is Object is that of a plain object', () => {
+      const x = { [Symbol.toStringTag]: 'Object Foo', inner: { secret: 1, id: 2 } };
+      expect(filter({ x }, '*', '!x.*.secret')).toEqual({ x: { inner: { id: 2 } } });
+      expect(filter({ x }, '*', '!*.*.secret')).toEqual({ x: { inner: { id: 2 } } });
+    });
+
+    test('an instance with an empty type tag is copied as a plain object', () => {
+      class Blank {
+        id = 1;
+        get [Symbol.toStringTag](): string {
+          return '';
+        }
+      }
+      const data = { b: new Blank() };
+      for (const result of [filter(data, '*'), notate(data).clone().value]) {
+        expect(result.b).not.toBe(data.b);
+        expect(result.b).toEqual({ id: 1 });
+        result.b.id = 2;
+        expect(data.b.id).toBe(1);
+      }
+    });
+
     test('a method that every buffer has is not a part of this one, but a getter is', () => {
       const v = Buffer.from('x');
       expect(filter({ v }, '*', '!v.map', '!v.toString').v).toBe(v);

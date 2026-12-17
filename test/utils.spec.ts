@@ -11,9 +11,11 @@ describe('utils', () => {
     expect(utils.type(undefined)).toEqual('undefined');
     expect(utils.type(new Error())).toEqual('error');
     expect(utils.type(new Date())).toEqual('date');
-    // a type tag can be any text
-    expect(utils.type({ [Symbol.toStringTag]: '' })).toEqual('');
-    expect(utils.type({ [Symbol.toStringTag]: 'My-Type 2' })).toEqual('my-type 2');
+    // a type tag is read by its first word; one with none names no other type
+    expect(utils.type({ [Symbol.toStringTag]: '' })).toEqual('object');
+    expect(utils.type({ [Symbol.toStringTag]: '-' })).toEqual('object');
+    expect(utils.type({ [Symbol.toStringTag]: 'My-Type 2' })).toEqual('my');
+    expect(utils.type({ [Symbol.toStringTag]: 'Object Foo' })).toEqual('object');
 
     expect(utils.ensureArray(null)).toEqual([]);
     expect(utils.ensureArray(undefined)).toEqual([]);

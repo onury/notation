@@ -38,8 +38,9 @@ export const utils = {
 
   type: (o: unknown): string => {
     if (Array.isArray(o)) return 'array'; // whatever tag it has
-    // `[object <tag>]`, and the tag can be any text, empty too
-    return objProto.toString.call(o).slice(8, -1).toLowerCase();
+    // `[object <tag>]`: its first word. a tag with none names no other type
+    const word = /\s(\w+)/.exec(objProto.toString.call(o));
+    return word ? word[1].toLowerCase() : 'object';
   },
 
   isCollection: (o: unknown): o is Collection => {
