@@ -3,6 +3,8 @@
  *  here value by value and without the library.
  */
 
+import { isDeepStrictEqual } from 'node:util';
+
 type Key = string | number;
 const KEY = Symbol('*');
 const INDEX = Symbol('[*]');
@@ -14,29 +16,35 @@ export interface IGlob {
   text: string;
 }
 
-const KEYS = ['a', 'b', "it's", 'a"]b', "x'].y", '', '__proto__', 'a/b', '1', '*'];
-/** Of an error: not enumerable. */
-const HIDDEN = 'hidden';
-const VALUES = [1, 's', null, undefined, false];
+const KEYS = ['a', 'b', "it's", 'a"]b', "x'].y", '', '__proto__', 'a/b', '1', '*', 'name'];
+/** Not enumerable; of an error and of a function. */
+const HIDDEN = ['message', 'name'];
+const fn = Object.defineProperty(() => 1, 'name', { value: 'fn' });
+const VALUES = [1, 's', null, undefined, false, fn];
 
 type Random = () => number;
 const pick = <T>(random: Random, list: T[]): T => list[(random() * list.length) | 0];
 
+/** A few keys, so that the globs often find something in the data. */
+export const someKeys = (random: Random): string[] =>
+  Array.from({ length: 4 }, () => pick(random, KEYS));
+
 /** A random value: an object, an array, an error (each may be empty) or a primitive. */
-export function data(random: Random, depth: number, isRoot = true): any {
+export function data(random: Random, depth: number, names = KEYS, isRoot = true): any {
   const r = isRoot ? 0.5 + random() / 2 : random();
   if (depth === 0 || r < 0.25) return pick(random, VALUES);
+  const size = isRoot ? 2 + ((random() * 3) | 0) : (random() * 4) | 0;
   if (r < 0.5 || (isRoot && r > 0.9)) {
-    return Array.from({ length: (random() * 4) | 0 }, () => data(random, depth - 1, false));
+    return Array.from({ length: size }, () => data(random, depth - 1, names, false));
   }
   const isError = !isRoot && random() < 0.2;
-  const object = isError ? new TypeError('message') : {};
+  const object = isError ? new TypeError('text') : {};
   if (isError && random() < 0.6) {
-    const value = data(random, depth - 1, false);
-    Object.defineProperty(object, HIDDEN, { value, configurable: true, writable: true });
+    const value = data(random, depth - 1, names, false);
+    Object.defineProperty(object, 'message', { value, configurable: true, writable: true });
   }
-  Array.from({ length: (random() * 4) | 0 }, () => pick(random, KEYS)).forEach((key) => {
-    const value = data(random, depth - 1, false);
+  Array.from({ length: size }, () => pick(random, names)).forEach((key) => {
+    const value = data(random, depth - 1, names, false);
     Object.defineProperty(object, key, {
       value,
       enumerable: true,
@@ -60,9 +68,9 @@ function write(random: Random, note: Key | symbol, isFirst: boolean): string {
 }
 
 /** A random list of up to 5 globs. */
-export function globs(random: Random, isForArray: boolean): IGlob[] {
+export function globs(random: Random, isForArray: boolean, names = KEYS): IGlob[] {
   const key = (): Key | symbol =>
-    random() < 0.3 ? KEY : random() < 0.1 ? HIDDEN : pick(random, KEYS);
+    random() < 0.3 ? KEY : random() < 0.15 ? pick(random, HIDDEN) : pick(random, names);
   const index = (): Key | symbol => (random() < 0.4 ? INDEX : (random() * 3) | 0);
   const glob = (): IGlob => {
     const notes = Array.from({ length: 1 + ((random() * 3) | 0) }, (_, i) =>
@@ -75,7 +83,7 @@ export function globs(random: Random, isForArray: boolean): IGlob[] {
   const list = Array.from({ length: 1 + ((random() * 4) | 0) }, glob);
   const root = isForArray ? INDEX : KEY;
   const all = { isNegated: false, notes: [root], text: isForArray ? '[*]' : '*' };
-  return random() < 0.5 ? [all, ...list] : list;
+  return random() < 0.6 ? [all, ...list] : list;
 }
 
 const rootNote = (source: any): symbol => (Array.isArray(source) ? INDEX : KEY);
@@ -105,13 +113,16 @@ export function describe(value: any): any {
     return copy;
   }
   const props = Object.getOwnPropertyNames(value)
-    .filter((key) => !(value instanceof Error) || (key !== 'stack' && key !== 'message'))
+    .filter((key) => !(value instanceof Error) || key !== 'stack')
     .map((key) => {
       const { enumerable } = Object.getOwnPropertyDescriptor(value, key)!;
       return [key, enumerable ? describe(value[key]) : { hidden: describe(value[key]) }];
     })
     .sort(([a], [b]) => (a < b ? -1 : 1));
-  const type = value instanceof Error ? [value.constructor.name, value.message, !!value.stack] : [];
+  // (the stack goes with a message that is changed; it only matters for one that is a text)
+  const hasStack =
+    value instanceof Error && (Object(value.message) === value.message || !!value.stack);
+  const type = value instanceof Error ? [value.constructor.name, hasStack] : [];
   return { type: [Object.prototype.toString.call(value), ...type], props };
 }
 
@@ -147,6 +158,7 @@ export function expected(
     const none = plus.length > 0 ? REMOVED : NONE;
     const isCollection = typeof value === 'object' && value !== null;
     const isError = value instanceof Error;
+    const isFunction = typeof value === 'function';
 
     if (isHeld) {
       // `!x.*` where `x` is neither an object nor nothing
@@ -172,31 +184,42 @@ export function expected(
         return empties[0] === KEY ? {} : [];
       }
     }
-    if (!isCollection) return isHeld ? value : none;
+    if (!isCollection && !isFunction) return isHeld ? value : none;
 
     const keys: Key[] = Array.isArray(value) ? [...value.keys()] : Object.keys(value);
     const items = keys.map((key) => ({ key, got: build(value[key], [...path, key], isNamed) }));
-    // a hidden property is only reached by its name. it's a part of the error, but not
-    // of an object made of some of its properties; unless asked for.
-    const ownHidden = isError && Object.hasOwn(value, HIDDEN);
-    const isNamedHere = (g: IGlob): boolean =>
-      isNamed(g) && (g.notes.length <= path.length || g.notes[path.length] === HIDDEN);
-    const isAsked = positives.some(
-      (g) =>
-        g.notes.length > path.length &&
-        covers(g.notes.slice(0, path.length), path) &&
-        isNamedHere(g)
-    );
-    if (ownHidden && (isHeld || isAsked)) {
-      items.push({ key: HIDDEN, got: build(value[HIDDEN], [...path, HIDDEN], isNamedHere) });
-    }
+    // a hidden property is only reached by its exact path. it's a part of the error or
+    // function, but not of an object made of some of its properties; unless asked for.
+    HIDDEN.filter(
+      (key) => Object.getOwnPropertyDescriptor(value, key)?.enumerable === false
+    ).forEach((key) => {
+      const hiddenPath = [...path, key];
+      const isExact = (g: IGlob): boolean =>
+        isNamed(g) &&
+        (g.notes.length <= path.length || hiddenPath.every((note, i) => note === g.notes[i]));
+      const isAsked = positives.some((g) => g.notes.length > path.length && isExact(g));
+      if (!isHeld && !isAsked) return;
+      const got = build(value[key], hiddenPath, isExact);
+      // a function can't be copied
+      if (isHeld && isFunction && got !== value[key]) throw new Mismatch();
+      items.push({ key, got });
+    });
+    if (isHeld && isFunction) return value;
     const isThere = items.some(({ got }) => got !== NONE && (got !== REMOVED || !isExcluded));
     if (!isHeld && !isThere) return none;
     if (!Array.isArray(value)) {
-      const result = isError && isHeld ? new TypeError(value.message) : {};
+      const result: any = isError && isHeld ? new TypeError('text') : {};
+      if (isError && isHeld) {
+        // with no message, or another one, there is no stack either
+        const got = items.find(({ key }) => key === 'message')?.got;
+        if (!isDeepStrictEqual(describe(got), describe(value.message)) || got === REMOVED) {
+          delete result.stack;
+        }
+        delete result.message;
+      }
       const entries = items.filter(({ got }) => got !== NONE && got !== REMOVED);
       entries.forEach(({ key, got }) => {
-        const enumerable = !(isError && isHeld && key === HIDDEN);
+        const enumerable = !isHeld || Object.getOwnPropertyDescriptor(value, key)!.enumerable;
         Object.defineProperty(result, key, { value: got, enumerable });
       });
       return result;

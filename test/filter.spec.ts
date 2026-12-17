@@ -1,5 +1,6 @@
 /* eslint camelcase:0, max-lines-per-function:0, consistent-return:0, max-statements:0, max-lines:0, max-len:0 */
 
+import { runInNewContext } from 'node:vm';
 import { Notation } from '../src/core/Notation.js';
 import type { UnknownObject } from '../src/types.js';
 import { utils } from '../src/utils.js';
@@ -637,33 +638,23 @@ describe('Notation#filter()', () => {
     expect(Object.hasOwn(copy, 'stack')).toBe(false);
   });
 
-  test('#filter() » an instance of a class with a type tag becomes a plain object, as any instance', () => {
+  test('#filter() » nothing can be excluded from a value that can not be copied', () => {
     class Tagged {
-      a = 1;
-      secret = 2;
       get [Symbol.toStringTag](): string {
         return 'Tagged';
       }
     }
-    const t = new Tagged();
-    expect((notate({ t }).filter(['*', '!t.x']).value as any).t).toBe(t);
-    const result = (notate({ t }).filter(['*', '!*.secret']).value as any).t;
-    expect(result).toEqual({ a: 1 });
-    expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
-    expect(t.secret).toBe(2);
-  });
-
-  test('#filter() » nothing can be excluded from a value that can not be copied', () => {
-    const secret = { secret: 1, ok: 2 };
     const values = {
       map: new Map(),
       fn: () => 1,
       promise: Promise.resolve(),
+      tagged: new Tagged(),
+      url: new URL('http://h.com'),
       bytes: new Uint8Array([1]),
       text: new String('ab')
     };
     Object.entries(values).forEach(([key, v]) => {
-      const data = { [key]: Object.assign(v, secret) };
+      const data = { [key]: Object.assign(v, { secret: 1, ok: 2 }) };
       const filter = (globs: string[]): any => notate(data).filter(globs).value;
       for (const globs of [
         ['*', `!${key}.secret`],
@@ -673,12 +664,120 @@ describe('Notation#filter()', () => {
           /^Integrity failed. Cannot exclude 'secret' from a value which has a type of '\w+'.$/
         );
       }
+      // a buffer's keys are its content
+      if (key === 'bytes' || key === 'text') expect(filter(['*', '!*.*'])[key]).toBe(v);
+      else expect(() => filter(['*', '!*.*'])).toThrow("Cannot exclude 'secret'");
       // it's there as a whole, not at all, or in part as a plain object
       expect(filter(['*', `!${key}.other`])[key]).toBe(v);
-      expect(filter(['*', '!*.*'])[key]).toBe(v);
       expect(filter(['*', `!${key}`])).toEqual({});
       expect(filter([`${key}.ok`])).toEqual({ [key]: { ok: 2 } });
     });
+  });
+
+  test('#filter() » what is not data is only reached by its exact path', () => {
+    const save = (): number => 1;
+    const error = new Error('pw');
+    const data = { user: { name: 'x', id: 1 }, save, error };
+    const filter = (...globs: string[]): any => notate(data).filter(globs).value;
+    // every function has a name and a length, every error a message
+    expect(filter('*', '!*.name', '!*.length', '!*.message')).toEqual({
+      user: { id: 1 },
+      save,
+      error
+    });
+    expect(filter('*.name')).toEqual({ user: { name: 'x' } });
+    expect(filter('*.message')).toEqual({});
+    expect(filter('error.message', 'save.name')).toEqual({
+      error: { message: 'pw' },
+      save: { name: 'save' }
+    });
+    expect(() => filter('*', '!save.name')).toThrow("Cannot exclude 'name'");
+  });
+
+  test('#filter() » an excluded message is not in the stack either', () => {
+    const e = Object.assign(new Error('password=1'), { code: 1 });
+    const { e: copy } = notate({ e }).filter(['*', '!e.message']).value as any;
+    expect(copy).toBeInstanceOf(Error);
+    expect(copy.message).toBe('');
+    expect(String(copy.stack)).not.toContain('password');
+    expect(copy.code).toBe(1);
+    expect(e.stack).toContain('password');
+  });
+
+  test('#filter() » a getter of the prototype can not be excluded, so it throws', () => {
+    class Custom extends Error {
+      get token(): string {
+        return 't';
+      }
+    }
+    const data = {
+      url: new URL('http://u:p@h.com'),
+      map: new Map(),
+      e: new Custom('x'),
+      in: Object.assign(new Error('x'), { map: new Map() })
+    };
+    const filter = (...globs: string[]) => notate(data).filter(globs).value as any;
+    expect(() => filter('*', '!url.password')).toThrow(
+      "Cannot exclude 'password' from a value which has a type of 'url'."
+    );
+    expect(() => filter('*', '!map.size')).toThrow("Cannot exclude 'size'");
+    expect(() => filter('*', '!e.token')).toThrow("Cannot exclude 'token'");
+    expect(() => filter('*', '!in.map.size')).toThrow("Cannot exclude 'size'");
+    // none that is not a getter, not there, or behind a wildcard
+    expect(filter('*', '!map.get', '!map.other', '!map.__proto__', '!*.size').map).toBe(data.map);
+    expect(filter('url.password')).toEqual({});
+    expect(filter('url.ok', 'e.ok', '!url.password', '!e.token')).toEqual({});
+    expect(filter('*', '!url')).not.toHaveProperty('url');
+    // an instance of a class is copied as a plain object, without its getters
+    class Plain {
+      id = 1;
+      get hash(): string {
+        return 'h';
+      }
+    }
+    const { p } = notate({ p: new Plain() }).filter(['*', '!p.hash']).value as any;
+    expect(p).toEqual({ id: 1 });
+    expect(p.hash).toBeUndefined();
+  });
+
+  test('#filter() » an array or an error with a type tag is still one', () => {
+    class List extends Array {
+      get [Symbol.toStringTag](): string {
+        return 'List';
+      }
+    }
+    class Failure extends Error {
+      token = 't';
+      code = 2;
+      get [Symbol.toStringTag](): string {
+        return 'Failure';
+      }
+    }
+    const l = List.from([{ secret: 1, id: 2 }]);
+    expect(notate({ l }).filter(['*', '!l[0].secret']).value).toEqual({ l: [{ id: 2 }] });
+    const { e } = notate({ e: new Failure('x') }).filter(['*', '!e.token']).value as any;
+    expect(e).toBeInstanceOf(Failure);
+    expect([e.message, e.code, e.token]).toEqual(['x', 2, undefined]);
+    // one from another realm
+    const other = runInNewContext("Object.assign(new Error('x'), { token: 't' })");
+    const { o } = notate({ o: other }).filter(['*', '!o.token']).value as any;
+    expect(Object.prototype.toString.call(o)).toBe('[object Error]');
+    expect([o.message, o.token]).toEqual(['x', undefined]);
+  });
+
+  test('#filter() » a date in an error is copied without what it was given', () => {
+    const d = Object.assign(new Date(0), { secret: 1 });
+    const e = Object.assign(new Error('x'), { d, s: 'text' });
+    const copy = (notate({ e }).filter(['*', '!e.d.secret']).value as any).e;
+    expect(copy.d).toEqual(new Date(0));
+    expect(copy.d.secret).toBeUndefined();
+    expect((notate({ e }).filter(['*', '!e.s.x']).value as any).e).toBe(e);
+  });
+
+  test('#filter() » the source is checked as it is now, not as it was', () => {
+    const flat = () => notate([{ a: 1, password: 2 }] as any).flatten();
+    expect(flat().filter(['*', '!["[0].password"]']).value).toEqual({ '[0].a': 1 });
+    expect(() => flat().filter(['[*]', '![0].password'])).toThrow('The source is an object');
   });
 
   test('#filter() » what has no properties of its own to look into is kept as a whole', () => {

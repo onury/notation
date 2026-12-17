@@ -40,9 +40,6 @@ const NONE = Symbol('none');
 const REMOVED = Symbol('removed');
 
 const UNDECIDED: IDecision = { isHeld: undefined, isIncluded: false };
-// object types that are more than their properties, so they can't be copied without one.
-const reNATIVE =
-  /^(map|set|weakmap|weakset|weakref|promise|arraybuffer|sharedarraybuffer|\w*function|string|number|boolean|symbol|bigint)$/;
 
 export const isWildcard = (note: Key | symbol): boolean => typeof note === 'symbol';
 
@@ -121,18 +118,17 @@ export function pick(
   ): unknown | typeof NONE | typeof REMOVED {
     const none = decision.isIncluded ? REMOVED : NONE;
     if (!decision.isHeld && !deeper.some((g) => !g.isNegated)) return none;
-    if (deeper.length > 0 && utils.isCollection(value)) {
+    const kind = kindOf(value);
+    if (deeper.length > 0 && kind !== 'whole') {
+      if (decision.isHeld && kind !== 'plain')
+        return share(value as object, deeper, depth, decision);
       const result = Array.isArray(value)
         ? pickItems(value, deeper, depth, decision)
         : pickProps(value as UnknownObject, deeper, depth, decision);
       return result ?? none;
     }
-    if (deeper.length > 0 && isOtherObject(value)) {
-      if (decision.isHeld) return share(value, deeper, depth, decision);
-      return pickProps(value as UnknownObject, deeper, depth, decision) ?? none;
-    }
     if (!decision.isHeld) return none;
-    return isShared ? value : utils._cloneDeep(value);
+    return isShared && kind !== 'whole' ? value : utils._cloneDeep(value);
   }
 
   function child(
@@ -155,7 +151,8 @@ export function pick(
   ): UnknownObject | undefined {
     const result: UnknownObject = {};
     let isReached = decision.isHeld === true;
-    propsOf(object, deeper, depth).forEach(({ key, globs, isHidden }) => {
+    propsOf(object, deeper, depth).forEach(({ key, globs, isHidden, isInherited }) => {
+      if (isInherited) return;
       // a property that is not enumerable is not data, unless a glob asks for it.
       if (isHidden && !globs.some((g) => !g.isNegated)) return;
       const before = isHidden && decision.isHeld ? UNDECIDED : decision;
@@ -212,18 +209,19 @@ export function pick(
         return isWhole(item, globs, depth + 1, decision);
       });
     }
-    if (!utils.isCollection(value) && !isOtherObject(value)) return true;
-    return propsOf(value, deeper, depth).every(({ key, globs }) => {
+    // a date is copied without the properties it may have been given
+    if (kindOf(value) === 'whole') return Object(value) !== value;
+    return propsOf(value as object, deeper, depth).every(({ key, globs, isInherited }) => {
+      if (isInherited) return false;
       const reaching = globs.filter((g) => matches(g.notes[depth], key));
       return isWhole((value as UnknownObject)[key], reaching, depth + 1, decision);
     });
   }
 
   /**
-   * An object of any other type (e.g. an `Error`) is not cloned, so it's shared with
-   * the source as it is; unless something in it is excluded. Then, an error is copied
-   * without that, and an instance of a class becomes a plain object, as it does when
-   * cloned.
+   * An object of any other type is not cloned, so it's shared with the source as it is;
+   * unless something in it is excluded. Then, an error is copied without that. Anything
+   * else (a function, a `Map`) is more than its properties, so it can't be.
    */
   function share(
     object: object,
@@ -231,31 +229,30 @@ export function pick(
     depth: number,
     decision: IDecision
   ): unknown {
-    const changed = propsOf(object, deeper, depth).filter(({ key, globs }) => {
+    const changed = propsOf(object, deeper, depth).filter(({ key, globs, isInherited }) => {
+      if (isInherited) return true;
       const live = globs.filter((g) => matches(g.notes[depth], key));
       return !isWhole((object as UnknownObject)[key], live, depth + 1, decision);
     });
     if (changed.length === 0) return object;
 
-    const type = utils.type(object);
-    if (isNative(object)) {
+    const inherited = changed.find((prop) => prop.isInherited);
+    if (inherited || kindOf(object) !== 'error') {
+      const { key } = inherited ?? changed[0];
       throw new NotationError(
-        `Integrity failed. Cannot exclude '${changed[0].key}' from a value which has a type of '${type}'.`
+        `Integrity failed. Cannot exclude '${key}' from a value which has a type of '${utils.type(object)}'.`
       );
     }
     const wasShared = isShared;
     isShared = true;
-    const result =
-      type === 'error'
-        ? copyError(object as Error, (props) => {
-            changed.forEach(({ key, globs, isHidden }) => {
-              const value = child((object as UnknownObject)[key], key, globs, depth, decision);
-              const prop = { value, enumerable: !isHidden, writable: true, configurable: true };
-              if (isValue(value)) utils.setOwn(props, key, prop);
-              else delete props[key];
-            });
-          })
-        : pickProps(object as UnknownObject, deeper, depth, decision);
+    const result = copyError(object as Error, (props) => {
+      changed.forEach(({ key, globs, isHidden }) => {
+        const value = child((object as UnknownObject)[key], key, globs, depth, decision);
+        const prop = { value, enumerable: !isHidden, writable: true, configurable: true };
+        if (isValue(value)) utils.setOwn(props, key, prop);
+        else delete props[key];
+      });
+    });
     isShared = wasShared;
     return result;
   }
@@ -340,14 +337,21 @@ const covers = (a: IParsedGlob['notes'], b: IParsedGlob['notes']): boolean =>
   a.length <= b.length &&
   a.every((note, i) => note === b[i] || (!isWildcard(b[i]) && matches(note, b[i] as Key)));
 
-/** Whether it's an object that is neither cloned nor a value as a whole (as a `Date` is). */
-const isOtherObject = (value: unknown): value is object =>
-  ((typeof value === 'object' && value !== null) || typeof value === 'function') &&
-  !/^(date|regexp)$/.test(utils.type(value));
-
-/** Whether the object has more to it than its properties: a `Map`, a function etc. */
-const isNative = (object: object): boolean =>
-  typeof object === 'function' || ArrayBuffer.isView(object) || reNATIVE.test(utils.type(object));
+/**
+ * What can be done with a value:
+ * - `plain`: an object or array. It's cloned, so it can have any part of the original.
+ * - `error`: it's shared with the source, or copied without what is excluded.
+ * - `other`: any other object, or a function. It can only be shared.
+ * - `whole`: a primitive, or a date or regular expression. There is nothing in it.
+ */
+function kindOf(value: unknown): 'plain' | 'error' | 'other' | 'whole' {
+  if ((typeof value !== 'object' || value === null) && typeof value !== 'function') return 'whole';
+  if (value instanceof Error) return 'error';
+  const type = utils.type(value);
+  if (type === 'object' || type === 'array') return 'plain';
+  if (type === 'date' || type === 'regexp') return 'whole';
+  return type === 'error' ? 'error' : 'other';
+}
 
 interface IProp {
   key: string;
@@ -355,26 +359,47 @@ interface IProp {
   globs: IParsedGlob[];
   /** Whether it's not enumerable. */
   isHidden: boolean;
+  /** Whether it's a getter of the prototype, which a glob excludes. */
+  isInherited: boolean;
 }
 
 /**
- * Gets the own properties of an object that are its data. One that is not enumerable
- * is only looked at if a glob has its name, as is any of a native object: the keys of
- * e.g. a buffer are its bytes.
+ * Gets the properties of an object that the globs can reach. These are the ones that
+ * are its own and enumerable. Any other is not data (every function has a `name`), so
+ * it's only reached by a glob that has no wildcard up to its name.
  */
 function propsOf(object: object, deeper: IParsedGlob[], depth: number): IProp[] {
+  const isPlain = kindOf(object) === 'plain';
   const named = deeper.filter((g) => typeof g.notes[depth] === 'string');
-  const keys = isNative(object) ? [] : Object.keys(object);
-  const props = keys.map((key) => ({ key, globs: deeper, isHidden: false }));
-  const others = new Set(named.map((g) => g.notes[depth] as string));
-  keys.forEach((key) => {
-    others.delete(key);
+  const names = new Set(named.map((g) => g.notes[depth] as string));
+  // the keys of a buffer (or a `String`) are its content.
+  const hasContent = ArrayBuffer.isView(object) || utils.type(object) === 'string';
+  const keys = hasContent
+    ? [...names].filter((key) => Object.prototype.propertyIsEnumerable.call(object, key))
+    : Object.keys(object);
+  const props: IProp[] = keys.map((key) => {
+    names.delete(key);
+    return { key, globs: deeper, isHidden: false, isInherited: false };
   });
-  others.forEach((key) => {
-    const own = Object.getOwnPropertyDescriptor(object, key);
-    if (own) props.push({ key, globs: named, isHidden: !own.enumerable });
+  names.forEach((key) => {
+    const globs = named.filter((g) => !g.notes.slice(0, depth).some(isWildcard));
+    const isReached = globs.some((g) => g.notes[depth] === key);
+    if (isReached && Object.hasOwn(object, key)) {
+      props.push({ key, globs, isHidden: true, isInherited: false });
+    } else if (!isPlain && isReached && hasGetter(object, key)) {
+      const isExcluded = globs.some((g) => g.isNegated && g.notes[depth] === key);
+      if (isExcluded) props.push({ key, globs, isHidden: true, isInherited: true });
+    }
   });
   return props;
+}
+
+/** Whether a prototype of the object has a getter for the key, as a `Map` for `size`. */
+function hasGetter(object: object, key: string): boolean {
+  const proto = Object.getPrototypeOf(object);
+  // that one has `__proto__`
+  if (!proto || proto === Object.prototype) return false;
+  return Boolean(Object.getOwnPropertyDescriptor(proto, key)?.get) || hasGetter(proto, key);
 }
 
 /** Gets a real copy of the error, of the same type, with its own properties once changed. */
@@ -384,7 +409,10 @@ function copyError(error: Error, change: (props: PropertyDescriptorMap) => void)
   if (props.stack) {
     props.stack = { value: error.stack, enumerable: false, writable: true, configurable: true };
   }
+  const { message } = props;
   change(props);
+  // the message is in the stack, too
+  if (props.message !== message) delete props.stack;
   const copy = new Error();
   delete copy.stack;
   Object.setPrototypeOf(copy, Object.getPrototypeOf(error));

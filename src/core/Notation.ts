@@ -82,7 +82,6 @@ export class Notation<
   S extends NotationSource<T> = NotationSource<T>
 > {
   private _source: S;
-  private _isArray: boolean;
   private _options: INotationOptions = { ...DEFAULT_NOTATION_OPTIONS };
 
   /**
@@ -109,13 +108,17 @@ export class Notation<
       throw new NotationError(ERR.SOURCE);
     }
 
-    this._isArray = Array.isArray(this._source);
     this.options = options;
   }
 
   // --------------------------------
   // INSTANCE PROPERTIES
   // --------------------------------
+
+  /** Whether the current source is an array; `#flatten()` makes it an object. */
+  private get _isArray(): boolean {
+    return Array.isArray(this._source);
+  }
 
   /**
    * Gets or sets notation options.
@@ -397,7 +400,7 @@ export class Notation<
    * // obj » { car: { colors: [(empty), "white"] } }
    */
   inspectRemove(notation: string): INotationInspection {
-    if (!notation) throw new Error(ERR.NOTATION + `'${notation}'`);
+    if (!notation) throw new NotationError(ERR.NOTATION + `'${notation}'`);
 
     const parentNotation = Notation.parent(notation);
     const parent = parentNotation ? (this.get(parentNotation, null) as Collection) : this._source;
@@ -725,7 +728,10 @@ export class Notation<
    * The source is never changed. An object of any other type than the ones
    * `#clone()` copies (e.g. an `Error` or a `Map`) is shared with it as is. If
    * a glob excludes something in an error, the result gets a copy without that.
-   * From a type that can't be copied, nothing can be excluded; this throws.
+   * Other types can't be copied, so excluding a property of one throws.
+   *
+   * A property that is not enumerable (e.g. the message of an error) is only
+   * reached by a glob without a wildcard up to its name.
    *
    * @param globList - Glob notation list to be processed.
    * @param [options] - Filter options.

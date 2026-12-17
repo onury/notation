@@ -172,11 +172,12 @@ describe('what a glob list holds', () => {
   });
 
   test('filter() over random data: any key, empty values, nulls, errors and hidden properties', () => {
-    let mismatches = 0;
+    const count = { mismatches: 0, filled: 0, strictThrows: 0 };
     for (let seed = 1; seed <= 5000; seed++) {
       const random = rng(seed * 104729);
-      const data = truth.data(random, 3);
-      const list = truth.globs(random, Array.isArray(data));
+      const keys = truth.someKeys(random);
+      const data = truth.data(random, 3, keys);
+      const list = truth.globs(random, Array.isArray(data), keys);
       const text = list.map((g) => g.text);
       const restrictive = random() < 0.4;
       const preserveIndices = random() < 0.3;
@@ -190,23 +191,32 @@ describe('what a glob list holds', () => {
       } catch (error) {
         if (error instanceof truth.Ambiguous) continue;
         if (!(error instanceof truth.Mismatch)) throw error;
-        mismatches++;
-        expect(() => run(false), label).toThrow('Integrity failed for glob');
-        expect(() => run(true), label).toThrow('Integrity failed for glob');
+        count.mismatches++;
+        expect(() => run(false), label).toThrow('Integrity failed');
+        expect(() => run(true), label).toThrow('Integrity failed');
         continue;
       }
       expect(truth.describe(run(false)), label).toStrictEqual(truth.describe(expected));
+      if (Object.keys(expected).length > 0) count.filled++;
       // strict: the same, or an error
       let strictly: any;
       try {
         strictly = run(true);
       } catch (error) {
+        // only for something to be emptied that can't be
         expect(String(error), label).toContain('Integrity failed for glob');
+        expect(
+          text.some((g) => /^!.+(\.\*|\[\*\])$/.test(g)),
+          label
+        ).toBe(true);
         strictly = expected;
+        count.strictThrows++;
       }
       expect(truth.describe(strictly), label).toStrictEqual(truth.describe(expected));
       expect(truth.describe(data), label).toStrictEqual(before);
     }
-    expect(mismatches).toBeGreaterThan(20);
+    expect(count.mismatches).toBeGreaterThan(50);
+    expect(count.strictThrows).toBeLessThan(800);
+    expect(count.filled).toBeGreaterThan(3000);
   });
 });

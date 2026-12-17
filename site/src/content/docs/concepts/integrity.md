@@ -75,8 +75,15 @@ Notation.create({ x: 1 }).filter(['*', '!x']).value;
 ## Values That Can't Be Copied
 
 `filter()` never changes the source, so to exclude something from a value it has to
-make a copy of it. It can for objects, arrays and errors. It throws if a glob excludes
-a property of something else, such as a function, a `Map` or a buffer.
+make a copy of it. It can for objects, arrays and errors. Anything else, such as a
+function, a `Map` or a `URL`, is shared with the source as it is, and `filter()` throws
+if a glob excludes one of its own properties, or a getter like `!url.password`.
+
+A property that isn't enumerable (the `message` of an error, the `name` of a function)
+isn't data. Only a glob with its exact path reaches it: `error.message` does,
+`*.message` doesn't. An excluded message takes the `stack` with it, which repeats it.
+
+Globs are about paths. If the same object is in the data twice, exclude it at both.
 
 :::tip
 Reach for `!x` to **remove** a property, and `!x.*` to **empty** it. Mixing them

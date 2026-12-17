@@ -11,16 +11,19 @@ All notable changes to this project will be documented in this file. The format 
 ### Fixed
 - `filter()` builds its result in one pass over the source, taking only what the globs hold. It used to copy the source, then remove from the copy, which caused most of the below.
 - `filter()` no longer lets an excluded value be read through a `__proto__` key in the source (as `JSON.parse()` can make). With `['*', '!isAdmin']`, filtering `{"__proto__": {"isAdmin": true}}` gave an object whose `isAdmin` was `true`. Such a key is now copied as any other; also by `clone()`, `set()`, `merge()`, `expand()` and `flatten()`.
-- `filter()` no longer changes the source when there is an object in it that isn't cloned. `!error.config` deleted `config` from the source's own `Error`; the result now has a copy of the error without it. Types that can't be copied (a function, a `Map`, a buffer) are still shared with the source, and `filter()` throws if a glob excludes a property of one.
+- `filter()` no longer changes the source when there is an object in it that isn't cloned. `!error.config` deleted `config` from the source's own `Error`; the result now has a copy of the error without it. Other types (a function, a `Map`, a `URL`) can't be copied. They are still shared with the source, and `filter()` throws if a glob excludes an own property of one, or a getter by its exact path (`!url.password`, which was ignored).
 - A wildcard glob now matches a value that is an empty object or array. `['*', '!*.x']` left `x` in if it was `{}` or `[]`, and `['*.x']` left it out.
 - A negated wildcard glob now reaches under any key. It missed a key that holds both `']` and `"]`.
 - A glob with an apostrophe in a quoted key after a wildcard (`!*["it's"]`) works. It threw, or matched nothing. This goes for `hasMagic()`, `compare()`, `sort()`, `toRegExp()` and the `regexp` getter too.
-- In restrictive mode, an excluded object no longer leaves its keys behind. `['*', '*.*.id', '!secret']` returned `secret` with empty objects in it (since 3.0.5).
+- In restrictive mode, an excluded object no longer leaves its keys behind, and `normalize()` and `union()` drop a glob that another one covers. `['*', '*.*.id', '!secret']` returned `secret` with empty objects in it (since 3.0.5).
+- An excluded `error.message` is no longer in the `stack` of the error that `filter()` returns.
+- `filter()` and `merge()` check the source as it is, after `flatten()` has made an object of an array.
 - `filter()` honors the `preserveIndices` option.
 - `filter()` no longer reads a string as an array: `!a[0]` threw a `TypeError` if `a` was a string.
 - `filter()` no longer throws an integrity error for a glob that isn't in the list: `['p', '!*.*']` threw for `!p.*` if `p` was a string.
 
 ### Security
+- Exclude a value at every path it's at. If the same object was in the source twice (as `config` in an Axios error), removing something from it at one path removed it at the other, as the source itself was changed.
 - If you use `filter()` to strip data that others can shape (e.g. a request body), upgrade: several of the cases above returned a value that a negated glob excludes. Except for the one in restrictive mode, they are in earlier versions too, 2.x included.
 
 ## 3.0.5 (2026-12-17)

@@ -20,7 +20,7 @@ const n = Notation.create(car);
 
 n.filter(['*', '!model.year']).value;  // » { brand: "Ford", model: { name: "Mustang" } }
 n.filter('model.name').value;          // » { model: { name: "Mustang" } }
-n.filter().value;                      // » {}  (same as filter("") or filter("!*"))
+n.filter().value;                      // » {}  (same as filter("!*"))
 car;                                   // » unchanged
 ```
 
