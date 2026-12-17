@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file. The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/) and this project adheres to [Semantic Versioning](http://semver.org).
 
-## Unreleased
+## 3.0.5 (2026-12-17)
 
 ### Fixed
 - `normalize()`, and so `filter()` and `union()`, no longer drops a negated glob that still matters. With `['*', '!meta', 'meta.profile', '!meta.profile.ssn']`, `filter()` kept `meta.profile.ssn`, since the looser `!meta` covers it. A duplicate could also take an unrelated glob out of the list: `['*', 'a.x', '!a', '!a']` lost `a.x`.
