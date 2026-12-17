@@ -192,8 +192,12 @@ export function pick(
       const value = child(item, index, deeper, depth, decision);
       // an item that is removed leaves no hole behind, one that no glob asks for does:
       // `x[1]` is still the second item of `x`.
+      // (also one that a glob excludes, though none includes it)
+      const isExcluded = deeper.some(
+        (g) => g.isNegated && g.notes.length === depth + 1 && matches(g.notes[depth], index)
+      );
       if (isValue(value)) result[index - shift] = value;
-      else if (value === REMOVED && !preserveIndices) shift++;
+      else if ((value === REMOVED || isExcluded) && !preserveIndices) shift++;
       isReached ||= isReaching(value, decision);
     });
     if (!isReached) return undefined;
@@ -318,7 +322,7 @@ function hiddenKeysOf(object: object, globs: IParsedGlob[], depth: number): Set<
   const keys = new Set<string>();
   globs.forEach((g) => {
     const key = g.notes[depth];
-    if (g.isNegated || typeof key !== 'string') return;
+    if (g.isNegated || typeof key !== 'string' || key === '__proto__') return;
     if (!Object.hasOwn(object, key) || isEnumerable(object, key)) return;
     if (isExactTo(g, depth)) keys.add(key);
   });
@@ -339,6 +343,8 @@ function reaches(value: unknown, g: IParsedGlob, depth: number): boolean {
   const object = value as UnknownObject;
   const note = g.notes[depth];
   const isIn = (key: Key): boolean => reaches(object[key], g, depth + 1);
+  // a wildcard doesn't look into what isn't plain data, as a `Decimal` or a `Map`
+  if (isWildcard(note) && kindOf(object) !== 'plain') return false;
   if (note === ANY_INDEX) return Array.isArray(object) && object.some((_, index) => isIn(index));
   if (note === ANY_KEY) return !Array.isArray(object) && keysOf(object, [], depth).some(isIn);
   const key = note as Key;

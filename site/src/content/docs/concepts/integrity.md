@@ -92,6 +92,7 @@ Notation.create(data).filter(['id', 'error.message']).value;   // include a part
 
 A property that isn't enumerable (the `message` of an error, the `name` of a function)
 isn't data, so a wildcard doesn't reach it: `error.message` does, `*.message` doesn't.
+Nor does a wildcard look into such a value itself: `!*.*` leaves a `Decimal` as it is.
 
 Globs are about paths. If the same object is in the data twice, exclude it at both.
 

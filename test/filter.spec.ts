@@ -493,6 +493,34 @@ describe('Notation#filter()', () => {
     expect(filter({ a: 1 }, ['[0]'])).toEqual({});
   });
 
+  test('#filter() » a value of a class with a type tag is kept as it is, by a wildcard too', () => {
+    class Decimal {
+      d = [1];
+      e = 0;
+      get [Symbol.toStringTag](): string {
+        return 'Decimal';
+      }
+    }
+    const amount = new Decimal();
+    const data = [{ id: 1, amount, secret: 's' }];
+    expect(notate(data).filter(['[*]', '![*].*.*', '![*].secret']).value).toEqual([
+      { id: 1, amount }
+    ]);
+    expect(notate(data).filter(['[*]', '![*].*.*']).value[0].amount).toBe(amount);
+    expect(() => notate(data).filter(['[*]', '![*].amount.d'])).toThrow('Cannot exclude a part');
+  });
+
+  test('#filter() » an excluded array item leaves no hole, even if no glob includes it', () => {
+    const filter = (globs: string[], restrictive = false) =>
+      notate({ l: [{ x: 1 }, { x: 2 }] }).filter(globs, { restrictive }).value;
+    expect(filter(['l[1].x', '!l[0]'])).toEqual({ l: [{ x: 2 }] });
+    expect(filter(['l[1].x', '!l[0]'], true)).toEqual({ l: [{ x: 2 }] });
+    expect(filter(['l[*].x', '!l[0]'], true)).toEqual({ l: [{ x: 2 }] });
+    // the more specific glob includes it again
+    expect(filter(['l[*].x', '!l[0]'])).toEqual({ l: [{ x: 1 }, { x: 2 }] });
+    expect(filter(['l[1].x'])).toEqual({ l: [undefined, { x: 2 }] });
+  });
+
   test('#filter() » a `__proto__` key in the data is left out', () => {
     const data = () =>
       JSON.parse('{"n":1,"__proto__":{"isAdmin":true,"x":2},"a":{"__proto__":{"x":1}}}');
@@ -507,6 +535,11 @@ describe('Notation#filter()', () => {
     }
     expect(filter(['*'])).toEqual({ n: 1, a: {} });
     expect(Object.hasOwn(notate(data()).clone().value, '__proto__')).toBe(false);
+    // also one that is not enumerable, by its name
+    const hidden = Object.defineProperty({ n: 1 }, '__proto__', { value: { isAdmin: true } });
+    const result: any = notate({ h: hidden }).filter(['h.__proto__', 'h.n']).value;
+    expect(Object.hasOwn(result.h, '__proto__')).toBe(false);
+    expect(Object.assign({}, result.h).isAdmin).toBeUndefined();
   });
 
   test('#filter() » strict: what should be emptied has to be there, if the list holds it', () => {
@@ -590,9 +623,12 @@ describe('Notation#filter()', () => {
         ]) {
           expect(filter(data, '*', `!${key}.${path}`)[key], `${key}.${path}`).toBe(v);
         }
-        // also with a wildcard: its data, but not what is not enumerable
+        // after a wildcard, its own data by name; no wildcard looks into it
         expect(() => filter(data, '*', '!*.secret')).toThrow(refused);
-        expect(() => filter(data, '*', '!*.deep.*.id', '!*.deep.*[*].id')).toThrow(refused);
+        expect(() => filter(data, '*', '!*.deep.list[0].id')).toThrow(refused);
+        // in plain data it holds, a wildcard does
+        expect(() => filter(data, '*', '!*.deep.*.id')).toThrow(refused);
+        expect(filter(data, '*', `!${key}.*.list`, `!${key}[*].x`)[key]).toBe(v);
         const hidden = [
           '!*.name',
           '!*.message',
@@ -604,9 +640,7 @@ describe('Notation#filter()', () => {
         ];
         expect(filter(data, '*', ...hidden)[key]).toBe(v);
         expect(filter(data, '*', '!*[0]', '!*.*[1]')[key]).toBe(v);
-        // the keys of a buffer or a text are its content
-        if (key === 'bytes' || key === 'text') expect(filter(data, '*', '!*.*')[key]).toBe(v);
-        else expect(() => filter(data, '*', '!*.*')).toThrow(refused);
+        expect(filter(data, '*', '!*.*')[key]).toBe(v);
 
         // it can be left out, or in part be included as a plain object
         expect(filter(data, '*', `!${key}`)).toEqual({ n: 1 });

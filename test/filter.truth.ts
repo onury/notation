@@ -102,6 +102,9 @@ function has(value: any, notes: IGlob['notes'], level: number): boolean {
   const isList = Array.isArray(value);
   const isExact = !notes.slice(0, level).some(isWild);
   const own = isList ? [...value.keys()] : Object.keys(value).filter((k) => k !== '__proto__');
+  // a wildcard doesn't look into an error or a function, only plain data
+  const isPlain = isList || Object.prototype.toString.call(value) === '[object Object]';
+  if (isWild(note) && !isPlain) return false;
   if (isWild(note))
     return (note === INDEX) === isList && own.some((k) => has(value[k], notes, level + 1));
   if (typeof note === 'number' && !isList) return false;
@@ -239,8 +242,12 @@ export function expected(
     // what is removed leaves no hole, what is not asked for does (unless it's the last)
     const result: any[] = [];
     let index = 0;
-    items.forEach(({ got }) => {
-      if (got === REMOVED && !preserveIndices) return;
+    items.forEach(({ key, got }) => {
+      // (also one that a glob excludes, though none includes it)
+      const isExcludedItem = negated.some(
+        (g) => g.notes.length === path.length + 1 && covers(g.notes, [...path, key])
+      );
+      if ((got === REMOVED || (got === NONE && isExcludedItem)) && !preserveIndices) return;
       if (got !== NONE && got !== REMOVED) result[index] = got;
       index++;
     });
