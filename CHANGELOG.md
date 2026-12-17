@@ -16,7 +16,7 @@ All notable changes to this project will be documented in this file. The format 
 - Between two globs with the same number of levels, the one with fewer wildcards is now consistently the more specific one: `['*.*.x', '!a.p.*']` no longer includes `a.p.x`. If that is equal too, the one that is not negated wins, as before.
 
 ### Changed
-- `normalize()` takes about a quarter of the time on long lists.
+- `normalize()` is many times faster on long lists.
 
 ### Security
 - If you use `filter()` to strip data, check the lists that match the cases above: they returned fields that a negated glob excludes.
