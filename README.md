@@ -258,6 +258,9 @@ For example, `['[*]', '!x.y']` will throw because when you filter a source array
 
 For the same reason, `['*', '!password']` will throw if the source is an array: use `['[*]', '![*].password']` to filter an array of objects.
 
+> [!IMPORTANT]
+> Only the root is checked. Further down, a glob that doesn't fit the data matches nothing: `!users.password` leaves the passwords in if `users` is an array. If the data can have either shape, exclude both: `'!users.password', '!users[*].password'`.
+
 ### Glob vs Data (Value) Integrity
 Each glob you use should conform with the given source object.
 

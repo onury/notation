@@ -35,6 +35,17 @@ Notation.create(users).filter(['[*]', '![*].password']).value;
 This is about a list that starts from the whole source (`*` or `[*]`). One that only
 names what to include, e.g. `['id', '!password']`, finds nothing in an array.
 
+:::caution[Only the root is checked]
+Further down, a glob that doesn't fit the data matches nothing, without an error.
+`!users.password` is for one object at `users`; if that turns out to be an array, the
+passwords stay in. When you can't be sure of the shape (a request body can have
+either), exclude both:
+
+```js
+const globs = ['*', '!users.password', '!users[*].password'];
+```
+:::
+
 ## Glob vs. Value Integrity
 
 A negated glob with a trailing wildcard (`!x.*`) means *empty `x`'s contents but

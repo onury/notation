@@ -37,7 +37,9 @@ Notation.create(user).filter(['*', '!passwordHash']).value;
 ```
 
 If you must use a deny-list, keep it in [restrictive mode](/notation/concepts/filtering/#restrictive-mode)
-so negations can't be re-included.
+so negations can't be re-included. And exclude a field in every shape the data can
+have: `!users.password` doesn't reach into an array, `!users[*].password`
+[does](/notation/concepts/integrity/#glob-list-integrity).
 
 ## Know `!x` vs `!x.*`
 
