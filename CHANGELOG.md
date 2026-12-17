@@ -17,7 +17,7 @@ All notable changes to this project will be documented in this file. The format 
 - `filter()` no longer throws an integrity error for a glob that isn't in the list: `['p', '!*.*']` threw for `!p.*` if `p` was a string.
 
 ### Changed
-- `filter()` is 5 to 30 times faster on lists. Filtering 10,000 records took 160–550 ms, depending on the globs; it now takes about 20 ms.
+- `filter()` is 8 times faster at taking a field out of a list of records: with `['[*]', '![*].user.password']`, 10,000 records take 22 ms instead of 174 ms (median, Node.js 24). Lists of globs with more wildcards gain more.
 - `filter()` throws if the source is an array and the list excludes a property of an object, or vice versa. `['*', '!password']` on an array of objects returned everything, passwords included. Use `['[*]', '![*].password']` instead.
 
 ### Security

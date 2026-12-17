@@ -512,6 +512,7 @@ describe('Notation#filter()', () => {
       code: 1
     });
     (error.config as any).self = error; // it may well be circular
+    (error.config as any).loop = error.config;
     const data = { e: error, n: 1 };
     const filter = (globs: string[]): any => notate(data).filter(globs).value;
 
@@ -523,7 +524,17 @@ describe('Notation#filter()', () => {
     expect(e).toBeInstanceOf(TypeError);
     expect(e.message).toBe('no');
     expect(e.code).toBe(1);
-    expect(Object.keys(e.config)).toEqual(['url', 'nested', 'self']);
+    expect(Object.keys(e.config)).toEqual(['url', 'nested', 'self', 'loop']);
+    // what stays is still the source's own
+    expect(e.config.nested).toBe(error.config.nested);
+    expect(Object.getOwnPropertyDescriptor(e, 'config')).toMatchObject({
+      enumerable: true,
+      writable: true,
+      configurable: true
+    });
+    expect(Object.getOwnPropertyDescriptor(e, 'message')?.enumerable).toBe(false);
+    // two globs, only one of which reaches in
+    expect(filter(['*', '!e.config.token', '!e.other.x']).e.config).not.toHaveProperty('token');
     expect(Object.keys(e)).toEqual(['config', 'code']);
     e.config.url = 'changed';
     e.config = 1;
