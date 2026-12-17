@@ -600,6 +600,7 @@ describe('Notation#filter()', () => {
           '!*.*.*[3]'
         ];
         expect(filter(data, '*', ...hidden)[key]).toBe(v);
+        expect(filter(data, '*', '!*[0]', '!*.*[1]')[key]).toBe(v);
         // the keys of a buffer or a text are its content
         if (key === 'bytes' || key === 'text') expect(filter(data, '*', '!*.*')[key]).toBe(v);
         else expect(() => filter(data, '*', '!*.*')).toThrow(refused);
@@ -628,6 +629,9 @@ describe('Notation#filter()', () => {
       ]) {
         expect(() => filter(v, '*', `!${path}`), path).toThrow(refused);
       }
+      const code = { e: Object.assign(new Error('x'), { code: 'E1', none: null }) };
+      expect(() => filter(code, '*', '!e.code.*')).toThrow(refused);
+      expect(filter(code, '*', '!e.none.*', '!e.other.*').e).toBe(code.e);
       expect(() => filter(v, '*', '!error.message')).toThrow(
         "Integrity failed for glob '!error.message'. Cannot exclude a part of a value which has a type of 'error'. Exclude it all, or include only the parts of it that are needed."
       );
@@ -647,6 +651,14 @@ describe('Notation#filter()', () => {
       expect(filter(data, '*.name', '*.message')).toEqual({ user: { name: 'x' } });
       expect(filter(data, 'error.cause', '!*.cause.token')).toEqual({ error: { cause: { b: 2 } } });
       expect(filter(data, 'error.cause', '!*.*.token')).toEqual({ error: { cause: { b: 2 } } });
+      // and only what includes it by its exact path includes what is in it
+      expect(filter(data, 'error.cause.b', 'error.*.token')).toEqual({
+        error: { cause: { b: 2 } }
+      });
+      expect(filter(data, 'error.cause.b', '*.*.token', '*.cause')).toEqual({
+        error: { cause: { b: 2 } }
+      });
+      expect(filter(data, 'error.cause.b', 'error.cause.*')).toEqual({ error: { cause } });
       const strictly = (...globs: string[]) =>
         notate(data).filter(globs, { restrictive: true }).value;
       expect(strictly('error.message', '!*.message')).toEqual({ error: {} });

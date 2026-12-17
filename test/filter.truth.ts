@@ -68,7 +68,7 @@ function write(random: Random, note: Key | symbol, isFirst: boolean): string {
 /** A random list of up to 5 globs. */
 export function globs(random: Random, isForArray: boolean, names = KEYS): IGlob[] {
   const key = (): Key | symbol =>
-    random() < 0.3 ? KEY : random() < 0.15 ? pick(random, HIDDEN) : pick(random, names);
+    random() < 0.3 ? KEY : random() < 0.25 ? pick(random, HIDDEN) : pick(random, names);
   const index = (): Key | symbol => (random() < 0.4 ? INDEX : (random() * 3) | 0);
   const glob = (): IGlob => {
     const notes = Array.from({ length: 1 + ((random() * 3) | 0) }, (_, i) =>
@@ -93,7 +93,11 @@ const covers = (notes: (Key | symbol)[], path: Key[]): boolean =>
 /** Whether there is something at the rest of the path, from the given level on. */
 function has(value: any, notes: IGlob['notes'], level: number): boolean {
   if (level === notes.length) return true;
-  if ((typeof value !== 'object' || value === null) && typeof value !== 'function') return false;
+  const isPrimitive = (typeof value !== 'object' || value === null) && typeof value !== 'function';
+  // `!x.*` for an `x` that is there, but can't be emptied
+  const isEmptied = level === notes.length - 1 && isWild(notes[level]);
+  if (isEmptied && isPrimitive && !notes.slice(0, level).some(isWild)) return value != null;
+  if (isPrimitive) return false;
   const note = notes[level];
   const isList = Array.isArray(value);
   const isExact = !notes.slice(0, level).some(isWild);

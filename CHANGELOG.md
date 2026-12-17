@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file. The format 
 ## Unreleased
 
 ### Changed
+- An index in a glob (`[0]`) is for an array only. `!a[0]` removed the key `0` of an object; use `!a['0']`.
 - `filter()` throws if the source is an array and the list includes all (`*`) but excludes a property of an object, or vice versa. `['*', '!password']` on an array of objects returned everything, passwords included. Use `['[*]', '![*].password']` instead. (An empty array throws too, so you'll notice before there is data.)
 - `filter()` throws if the list excludes a part of a value that isn't plain data: an `Error`, a function, a `Map`, a `URL` and the like. It can't be taken out safely: a message is also in the `stack`, and a getter can't be removed. It used to be removed from the source too, or stay readable. Exclude the whole value (`!error`), or include only what is needed (`error.code`).
 - A property that isn't enumerable, such as the message of an error, is only included by its exact path (`error.message`), and then what excludes it counts as for any other.

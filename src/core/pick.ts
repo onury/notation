@@ -169,9 +169,10 @@ export function pick(
       add(key, deeper, decision);
     });
     // a property that is not enumerable is not data, unless a glob includes it by its
-    // exact path. then, anything that excludes it counts.
+    // exact path. then, anything that excludes it counts; and only what includes it by
+    // its exact path.
     hiddenKeysOf(object, deeper, depth).forEach((key) => {
-      const globs = deeper.filter((g) => g.isNegated || isExactTo(g, depth));
+      const globs = deeper.filter((g) => g.isNegated || isExactTo(g, depth + 1));
       add(key, globs, decision.isHeld ? UNDECIDED : decision);
     });
     return isReached ? result : undefined;
@@ -331,6 +332,9 @@ function hiddenKeysOf(object: object, globs: IParsedGlob[], depth: number): Set<
  */
 function reaches(value: unknown, g: IParsedGlob, depth: number): boolean {
   if (depth === g.notes.length) return true;
+  // `!x.*` for an `x` that can't be emptied (an integrity error elsewhere)
+  const isEmptying = depth === g.notes.length - 1 && isWildcard(g.notes[depth]);
+  if (isEmptying && isExact(g) && Object(value) !== value) return utils.isset(value);
   if (Object(value) !== value) return false;
   const object = value as UnknownObject;
   const note = g.notes[depth];
@@ -338,9 +342,12 @@ function reaches(value: unknown, g: IParsedGlob, depth: number): boolean {
   if (note === ANY_INDEX) return Array.isArray(object) && object.some((_, index) => isIn(index));
   if (note === ANY_KEY) return !Array.isArray(object) && keysOf(object, [], depth).some(isIn);
   const key = note as Key;
+  const isNamed = isExactTo(g, depth);
   // an index is not the key of an object, be it a number or not
   if (typeof key === 'number' && !Array.isArray(object) && !hasContent(object)) return false;
-  return (isExactTo(g, depth) ? key in object : isEnumerable(object, String(key))) && isIn(key);
+  // and the indexes of a buffer are its content, which no wildcard is for
+  if (!isNamed && hasContent(object) && /^\d+$/.test(String(key))) return false;
+  return (isNamed ? key in object : isEnumerable(object, String(key))) && isIn(key);
 }
 
 function integrityError(g: IParsedGlob, expected: string, type: string): NotationError {
