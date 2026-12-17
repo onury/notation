@@ -32,6 +32,14 @@ export const leaves = (value: unknown): string[] =>
     ? Object.values(value).flatMap(leaves)
     : [String(value)];
 
+/** Some keys of the glob in bracket notation, which says the same. */
+function quote(glob: string, random: () => number): string {
+  return glob.replace(/(^|\.)([abc])\b/g, (note, _dot, key) => {
+    const r = random();
+    return r < 0.1 ? `["${key}"]` : r < 0.2 ? `['${key}']` : note;
+  });
+}
+
 /** A random list of up to 5 globs. */
 export function globs(random: () => number): string[] {
   const pick = (list: string[]): string => list[(random() * list.length) | 0];
@@ -42,12 +50,16 @@ export function globs(random: () => number): string[] {
           random() < 0.25 ? '*' : pick(KEYS)
         ).join('.');
   const list = Array.from({ length: 1 + ((random() * 4) | 0) }, () => {
-    return (random() < 0.35 ? '!' : '') + glob();
+    return (random() < 0.35 ? '!' : '') + quote(glob(), random);
   });
   return random() < 0.3 ? ['*', ...list] : list;
 }
 
-const notes = (glob: string): string[] => glob.replace('!', '').match(/\[[^\]]+\]|[^.[]+/g) ?? [];
+// without quotes: `x["y"]` is the same as `x.y`
+const notes = (glob: string): string[] =>
+  (glob.replace('!', '').match(/\[[^\]]+\]|[^.[]+/g) ?? []).map((n) =>
+    n.replace(/^\[(["'])(.*)\1\]$/, '$2')
+  );
 
 function covers(glob: string, notation: string): boolean {
   const [a, b] = [notes(glob), notes(notation)];
@@ -67,12 +79,14 @@ const trim = (glob: string): string =>
  */
 export function holds(globList: string[], notation: string): boolean {
   const list = globList.map(trim);
+  const id = (g: string): string => notes(g).join('/');
+  const negated = list.filter((g) => g[0] === '!').map(id);
   const rank = (g: string): number =>
     notes(g).length * 100 -
     notes(g).filter((n) => /^(\*|\[\*\])$/.test(n)).length * 10 +
     (g[0] === '!' ? 0 : 1);
   const last = list
-    .filter((g) => covers(g, notation) && !list.includes(`!${g}`))
+    .filter((g) => covers(g, notation) && (g[0] === '!' || !negated.includes(id(g))))
     .sort((a, b) => rank(a) - rank(b))
     .pop();
   return last !== undefined && last[0] !== '!';

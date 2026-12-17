@@ -734,7 +734,7 @@ export class Notation<
    * console.log(n.filter([ "*", "!model.year" ]).value);  // { brand: "Ford", model: { name: "Mustang" } }
    * console.log(n.filter("model.name").value);            // { model: { name: "Mustang" } }
    * console.log(car);                                     // { brand: "Ford", model: { name: "Mustang", year: 1970 } }
-   * console.log(n.filter().value);                        // {} // —» equivalent to n.filter("") or n.filter("!*")
+   * console.log(n.filter().value);                        // {} // —» equivalent to n.filter("!*")
    */
   filter(globList: string | string[], options: INotationFilterOptions = {}): this {
     const { re } = utils;
@@ -837,7 +837,8 @@ export class Notation<
           // meaning `some.prop` (prop) is removed completely but
           // `some.prop.*` (prop) results in `{}`. For array notation
           // (`[*]`), we'll set an empty array.
-          if (emptyValue) {
+          // if there is nothing there, there is nothing to empty either.
+          if (emptyValue && (insRemove.has || this.options.strict)) {
             // e.g. for glob `![0].x.*` we expect to set `[0].x = {}`
             // but if `.x` is not an object (or array), we should fail.
             const vType = insRemove.type;

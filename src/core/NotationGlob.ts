@@ -567,13 +567,30 @@ export class NotationGlob {
    * Gets a sorted copy of the given globs, without duplicates (and empty items),
    * and without the positives that have an exact negated (negated wins when
    * normalized); e.g. ['*', 'a', '!a'] => ['*', '!a']
+   *
+   * Globs are compared by what they stand for, since a note can be written in more
+   * than one way; e.g. `x.y`, `x['y']` and `x["y"]` are the same.
    * @private
    *
    * @param globList - Globs array.
    */
   private static _unique(globList: string[]): string[] {
-    const unique = new Set(globList.filter(Boolean));
-    return NotationGlob.sort([...unique].filter((g) => !unique.has(`!${g}`)));
+    const key = (glob: string): string =>
+      JSON.stringify(
+        // a wildcard is not the same as a (quoted) star
+        NotationGlob.split(glob).map((n) => (re.WILDCARD.test(n) ? [n] : utils.normalizeNote(n)))
+      );
+    const positives = new Map<string, string>();
+    const negated = new Map<string, string>();
+    globList.filter(Boolean).forEach((glob) => {
+      const globs = glob[0] === '!' ? negated : positives;
+      const id = key(glob);
+      if (!globs.has(id)) globs.set(id, glob);
+    });
+    negated.forEach((_glob, id) => {
+      positives.delete(id);
+    });
+    return NotationGlob.sort([...positives.values(), ...negated.values()]);
   }
 
   /**
@@ -614,19 +631,25 @@ export class NotationGlob {
    * @param globList - Sorted globs array.
    */
   private static _prune(globList: string[]): string[] {
-    const { _covers, _overlap, _readingSort } = NotationGlob;
-    const kept: string[] = [];
+    const { _covers, _readingSort } = NotationGlob;
+    const kept: { glob: string; isNegated: boolean; bare: NotationGlob }[] = [];
     _readingSort(globList).forEach((glob) => {
       const isNegated = glob[0] === '!';
-      const covering = kept.filter((k) => _covers(`!${_abs(k)}`, glob));
-      const last = covering[covering.length - 1];
-      const decided = last === undefined ? isNegated : (last[0] === '!') === isNegated;
-      const contested = kept.some(
-        (k) => (k[0] === '!') !== isNegated && !covering.includes(k) && _overlap(k, glob)
-      );
-      if (!decided || contested) kept.push(glob);
+      // negated, so that trailing wildcards are kept as they are.
+      const bare = new NotationGlob(`!${_abs(glob)}`);
+      let isDecided = isNegated;
+      let isContested = false;
+      kept.forEach((k) => {
+        const isSame = k.isNegated === isNegated;
+        if (_covers(k.bare, bare)) {
+          isDecided = isSame;
+        } else if (!isSame && !isContested) {
+          isContested = NotationGlob._overlapNotes(k.bare.notes, bare.notes) !== null;
+        }
+      });
+      if (!isDecided || isContested) kept.push({ glob, isNegated, bare });
     });
-    return NotationGlob.sort(kept);
+    return NotationGlob.sort(kept.map((k) => k.glob));
   }
 
   /**
@@ -846,34 +869,35 @@ export class NotationGlob {
       }
     }
 
-    const len = Math.max(notesA.length, notesB.length);
-    let notesI: string[] = [];
-    let a: string;
-    let b: string;
+    const notes = NotationGlob._overlapNotes(notesA, notesB);
+    return notes && bang + utils.joinNotes(notes);
+  }
+
+  /**
+   * Gets the notes of what both of the given globs (as notes) cover; `null` if
+   * they have nothing in common.
+   * @private
+   *
+   * @param notesA - Notes of the first glob.
+   * @param notesB - Notes of the second glob.
+   */
+  private static _overlapNotes(notesA: string[], notesB: string[]): string[] | null {
+    const { _coversNote } = NotationGlob;
+    const notes: string[] = [];
     //   x.*  ∩  *.y   »  x.y
     // x.*.*  ∩  *.y   »  x.y.*
     // x.*.z  ∩  *.y   »  x.y.z
     //   x.y  ∩  *.b   »  (n/a)
     //   x.y  ∩  a.*   »  (n/a)
-    for (let i = 0; i < len; i++) {
-      a = notesA[i];
-      b = notesB[i];
-      if (a === b) {
-        notesI.push(a);
-      } else if (!b || NotationGlob._coversNote(b, a)) {
-        notesI.push(a);
-      } else if (!a || NotationGlob._coversNote(a, b)) {
-        // `*` is for a key and `[*]` for an index, they don't cover each other
-        notesI.push(b);
-      } else {
-        // if (a !== b) {
-        notesI = [];
-        break;
-      }
+    for (let i = 0; i < Math.max(notesA.length, notesB.length); i++) {
+      const a = notesA[i];
+      const b = notesB[i];
+      if (!b || _coversNote(b, a)) notes.push(a);
+      // `*` is for a key and `[*]` for an index, they don't cover each other
+      else if (!a || _coversNote(a, b)) notes.push(b);
+      else return null;
     }
-
-    if (notesI.length > 0) return bang + utils.joinNotes(notesI);
-    return null;
+    return notes;
   }
 
   /**

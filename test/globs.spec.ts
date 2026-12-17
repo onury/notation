@@ -21,6 +21,26 @@ describe('what a glob list holds', () => {
     expect(normalize(['*', 'a.b.c', '*', '*'])).toEqual(['*']);
   });
 
+  test('a glob and its negated are the same, however they are written', () => {
+    const data = { a: { b: 'secret' } };
+    expect(filter(data, ['*', 'a.b', '!a["b"]'])).toEqual({ a: {} });
+    expect(filter(data, ['*', 'a["b"]', "!a['b']"])).toEqual({ a: {} });
+    expect(filter([1, 2, 3], ['[*]', '[1]', '![01]'])).toEqual([1, 3]);
+    expect(normalize(['a.b', 'a["b"]', "a['b']"])).toEqual(['a.b']);
+    expect(union(['*', '!a.b'], ['a["b"]'])).toEqual(['*']);
+    // a quoted star is a key, and a quoted number is not an index
+    expect(normalize(['a["*"]', '!a.*'])).toEqual(['a["*"]']);
+    expect(normalize(['a["1"]', '!a[1]'])).toEqual(['a["1"]']);
+  });
+
+  test('filter(): nothing is emptied where there is nothing', () => {
+    expect(filter({ a: {} }, ['*', '!a.b[*]'])).toEqual({ a: {} });
+    expect(filter({ a: 'x' }, ['a', '!a.b.*'])).toEqual({ a: 'x' });
+    expect(filter({ a: { b: null } }, ['*', '!a.b.*'])).toEqual({ a: { b: {} } });
+    const strict = Notation.create({ a: {} }, { strict: true });
+    expect(() => strict.filter(['*', '!a.b.*'])).toThrow('Integrity failed');
+  });
+
   test('wildcards that overlap in part do not recurse endlessly', () => {
     expect(normalize(['b', '*.b', '!b.*.b'])).toEqual(['b', '*.b', '!b.*.b']);
     expect(normalize(['*.*.c.x', '*.b.*.x', '!z.b.c.x'])).toEqual([

@@ -125,7 +125,7 @@ In the normalized result `['*', '!id', '!car.*', 'car.model']`:
 - (In non-restrictive mode) `car.model` is kept (although `*` matches it) bec. it's explicitly defined while we have a negated glob that also matches it: `!car.*`.
 
 ```js
-console.log(NotationGlob.normalize(globs, { restrictive: true }));
+console.log(NotationGlob.normalize(globs, true));
 // ——» ['*', '!id', '!car.*']
 ```
 - In restrictive mode, negated removes every match.

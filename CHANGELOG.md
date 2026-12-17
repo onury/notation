@@ -10,6 +10,8 @@ All notable changes to this project will be documented in this file. The format 
 - `union()` holds what either list holds and nothing else. It lost nested negated globs (the union of `['*', '!meta']` and `['meta.profile', '!meta.profile.ssn']` had `ssn`), and left out what only one of the lists includes: the union of `['*', '!*.z']` and `['x']` now has `x.z`. Where no list can say it all, it holds less.
 - `filter()` with a negated wildcard glob no longer puts back what another glob removed: `['*', '!list', '!*.*']` returned `list`.
 - `filter()` takes an array index as the one in the source. Removing `items[0]` shifted the rest, so a `!items[1].a` next to it missed its item and hit the next one.
+- `filter()` no longer adds an empty object or array where there is nothing to empty: `!a.b.*` over `{ a: 'x' }` turned `a` into `{ b: {} }`.
+- Globs that are the same but written differently (`a.b`, `a['b']`, `a["b"]`) are now seen as duplicates.
 - In restrictive mode, a negated glob now also removes its part of a glob that only overlaps it: `['*.x.y', '!a']` kept `a.x.y`.
 - Between two globs with the same number of levels, the one with fewer wildcards is now consistently the more specific one: `['*.*.x', '!a.p.*']` no longer includes `a.p.x`. If that is equal too, the one that is not negated wins, as before.
 
