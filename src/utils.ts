@@ -38,8 +38,8 @@ export const utils = {
 
   type: (o: unknown): string => {
     if (Array.isArray(o)) return 'array'; // whatever tag it has
-    const t = objProto.toString.call(o).match(/\s(\w+)/i) as [string, string];
-    return t[1].toLowerCase();
+    // `[object <tag>]`, and the tag can be any text, empty too
+    return objProto.toString.call(o).slice(8, -1).toLowerCase();
   },
 
   isCollection: (o: unknown): o is Collection => {

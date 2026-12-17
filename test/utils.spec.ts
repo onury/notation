@@ -11,6 +11,9 @@ describe('utils', () => {
     expect(utils.type(undefined)).toEqual('undefined');
     expect(utils.type(new Error())).toEqual('error');
     expect(utils.type(new Date())).toEqual('date');
+    // a type tag can be any text
+    expect(utils.type({ [Symbol.toStringTag]: '' })).toEqual('');
+    expect(utils.type({ [Symbol.toStringTag]: 'My-Type 2' })).toEqual('my-type 2');
 
     expect(utils.ensureArray(null)).toEqual([]);
     expect(utils.ensureArray(undefined)).toEqual([]);
