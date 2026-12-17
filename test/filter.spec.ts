@@ -778,6 +778,12 @@ describe('Notation#filter()', () => {
       } finally {
         delete (String.prototype as any).zzGetter;
       }
+      // a prototype that says it has anything has nothing to read
+      const ps = Object.setPrototypeOf(
+        new String('a'),
+        new Proxy(String.prototype, { has: () => true })
+      );
+      expect(filter({ ps }, '*', '!ps.zz').ps).toBe(ps);
     });
 
     test('a type tag whose first word is Object is that of a plain object', () => {

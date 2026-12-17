@@ -424,8 +424,10 @@ function isPartOf(object: UnknownObject, key: Key): boolean {
   if (!(key in object)) return false;
   if (!hasContent(object) || Object.hasOwn(object, key)) return true;
   // found by its descriptor, so that a getter doesn't run
+  // (a proxy can say it has what no prototype has: then nothing is there to read)
   let proto = Object.getPrototypeOf(object);
-  while (!Object.hasOwn(proto, key)) proto = Object.getPrototypeOf(proto);
+  while (proto !== null && !Object.hasOwn(proto, key)) proto = Object.getPrototypeOf(proto);
+  if (proto === null) return false;
   const { value } = Object.getOwnPropertyDescriptor(proto, key) as PropertyDescriptor;
   return typeof value !== 'function';
 }
