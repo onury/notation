@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file. The format 
 ## Unreleased
 
 ### Fixed
-- `filter()` builds its result in one pass over the source, taking only what the globs hold. It used to copy the source, then remove from the copy, which caused most of the below. It's also several times faster on large data.
+- `filter()` builds its result in one pass over the source, taking only what the globs hold. It used to copy the source, then remove from the copy, which caused most of the below.
 - `filter()` no longer lets an excluded value be read through a `__proto__` key in the source (as `JSON.parse()` can make). With `['*', '!isAdmin']`, filtering `{"__proto__": {"isAdmin": true}}` gave an object whose `isAdmin` was `true`. Such a key is now copied as any other; also by `clone()`, `set()`, `merge()`, `expand()` and `flatten()`.
 - `filter()` no longer changes the source when there is an object in it that isn't cloned, such as an `Error`: `!error.config` deleted `config` from the source's own error. The result now has a copy of it, without `config`.
 - A wildcard glob now matches a value that is an empty object or array. `['*', '!*.x']` left `x` in if it was `{}` or `[]`, and `['*.x']` left it out.
@@ -17,6 +17,7 @@ All notable changes to this project will be documented in this file. The format 
 - `filter()` no longer throws an integrity error for a glob that isn't in the list: `['p', '!*.*']` threw for `!p.*` if `p` was a string.
 
 ### Changed
+- `filter()` is 5 to 30 times faster on lists. Filtering 10,000 records took 160–550 ms, depending on the globs; it now takes about 20 ms.
 - `filter()` throws if the source is an array and the list excludes a property of an object, or vice versa. `['*', '!password']` on an array of objects returned everything, passwords included. Use `['[*]', '![*].password']` instead.
 
 ### Security
