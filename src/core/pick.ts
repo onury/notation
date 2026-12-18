@@ -415,14 +415,14 @@ function reaches(value: unknown, g: IParsedGlob, depth: number): boolean {
   return (isNamed ? isPartOf(object, key) : isEnumerable(object, String(key))) && isIn(key);
 }
 
+/** How far up a prototype chain to look, so that a proxy that is its own can't hang it. */
+const MAX_PROTOTYPES = 64;
+
 /**
  * Whether the object has something at the key that can be read, inherited or not. Of a
  * buffer or a text, that's not a method it has as every other one does: excluding
  * `x.link` is fine where `x` is a text in one record and an object in the next.
  */
-/** How far up a prototype chain to look, so that a proxy that is its own can't hang it. */
-const MAX_PROTOTYPES = 64;
-
 function isPartOf(object: UnknownObject, key: Key): boolean {
   if (!(key in object)) return false;
   if (!hasContent(object) || Object.hasOwn(object, key)) return true;
