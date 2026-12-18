@@ -420,16 +420,21 @@ function reaches(value: unknown, g: IParsedGlob, depth: number): boolean {
  * buffer or a text, that's not a method it has as every other one does: excluding
  * `x.link` is fine where `x` is a text in one record and an object in the next.
  */
+/** How far up a prototype chain to look, so that a proxy that is its own can't hang it. */
+const MAX_PROTOTYPES = 64;
+
 function isPartOf(object: UnknownObject, key: Key): boolean {
   if (!(key in object)) return false;
   if (!hasContent(object) || Object.hasOwn(object, key)) return true;
-  // found by its descriptor, so that a getter doesn't run
-  // (a proxy can say it has what no prototype has: then nothing is there to read)
+  // found by its descriptor, so that a getter doesn't run. where none says what it is
+  // (a proxy can serve what no prototype has), it is one: excluding it throws.
   let proto = Object.getPrototypeOf(object);
-  while (proto !== null && !Object.hasOwn(proto, key)) proto = Object.getPrototypeOf(proto);
-  if (proto === null) return false;
-  const { value } = Object.getOwnPropertyDescriptor(proto, key) as PropertyDescriptor;
-  return typeof value !== 'function';
+  for (let i = 0; i < MAX_PROTOTYPES && proto !== null; i++) {
+    const own = Object.getOwnPropertyDescriptor(proto, key);
+    if (own) return typeof own.value !== 'function';
+    proto = Object.getPrototypeOf(proto);
+  }
+  return true;
 }
 
 function integrityError(g: IParsedGlob, expected: string, type: string): NotationError {

@@ -778,12 +778,17 @@ describe('Notation#filter()', () => {
       } finally {
         delete (String.prototype as any).zzGetter;
       }
-      // a prototype that says it has anything has nothing to read
-      const ps = Object.setPrototypeOf(
-        new String('a'),
-        new Proxy(String.prototype, { has: () => true })
-      );
-      expect(filter({ ps }, '*', '!ps.zz').ps).toBe(ps);
+      // a prototype that says it has anything can serve it too, so that's a part. and one
+      // that is its own prototype doesn't hang it
+      const proxy = (traps: ProxyHandler<object>) =>
+        Object.setPrototypeOf(new String('a'), new Proxy(String.prototype, traps));
+      const serving = proxy({ has: () => true, get: () => 'secret' });
+      expect(() => filter({ serving }, '*', '!serving.zz')).toThrow(refused);
+      const looped: ProxyHandler<object> = { has: () => true };
+      const self = new Proxy(String.prototype, looped);
+      looped.getPrototypeOf = () => self;
+      const ps = Object.setPrototypeOf(new String('a'), self);
+      expect(() => filter({ ps }, '*', '!ps.zz')).toThrow(refused);
     });
 
     test('a type tag whose first word is Object is that of a plain object', () => {
