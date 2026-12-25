@@ -317,6 +317,21 @@ describe('Notation', () => {
     expect(notations).toEqual(['a.b.c[0].x', 'a.b.d', 'a.e', 'a.f', 'g[0]', 'g[1][0]']);
   });
 
+  test('#inspectGet() » parentIsArray', () => {
+    const nota = create({ a: { b: [{ c: 1 }] } });
+    expect(nota.inspectGet('a').parentIsArray).toEqual(false);
+    expect(nota.inspectGet('a.b').parentIsArray).toEqual(false);
+    expect(nota.inspectGet('a.b[0]').parentIsArray).toEqual(true);
+    expect(nota.inspectGet('a.b[0].c').parentIsArray).toEqual(false);
+    // not found
+    expect(nota.inspectGet('a.b[5]').parentIsArray).toEqual(true);
+    expect(nota.inspectGet('a.x').parentIsArray).toEqual(false);
+
+    const list = create([{ c: 1 }]);
+    expect(list.inspectGet('[0]').parentIsArray).toEqual(true);
+    expect(list.inspectGet('[0].c').parentIsArray).toEqual(false);
+  });
+
   test('#inspectGet(), #inspectRemove()', () => {
     const obj = { a: { b: [{ c: 1 }] }, d: undefined, e: null, f: [1, false, 2] };
     let nota = create(obj).clone();

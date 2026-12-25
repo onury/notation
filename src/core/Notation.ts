@@ -333,16 +333,14 @@ export class Notation<
       lastNoteNormalized: '',
       parentIsArray: false
     };
-    let parent: UnknownObject | unknown[] | undefined;
 
     Notation.eachNote(notation, (levelNotation, note, index): void | false => {
       const lastNoteNormalized = utils.normalizeNote(note);
+      // e.g. for note "[1]" of notation "b.c[1]", parent is an array (b.c)
+      const parentIsArray = utils.type(levelValue) === 'array';
 
       if (utils.hasOwn(levelValue, lastNoteNormalized)) {
         const value = levelValue[lastNoteNormalized];
-        // e.g. for note"[1]" of notation "b.c[1]", parent is an array (b.c)
-        // parent = Array.isArray(levelValue) ? levelValue : value;
-        parent = value;
         levelValue = value;
         result = {
           ...result,
@@ -351,7 +349,8 @@ export class Notation<
           type: utils.type(value),
           level: index + 1,
           lastNote: note,
-          lastNoteNormalized
+          lastNoteNormalized,
+          parentIsArray
         };
       } else {
         result = {
@@ -361,16 +360,12 @@ export class Notation<
           type: 'undefined',
           level: index + 1,
           lastNote: note,
-          lastNoteNormalized
+          lastNoteNormalized,
+          parentIsArray
         };
         return false; // break out
       }
     });
-
-    if (parent === undefined || (result.has && parent === result.value)) {
-      parent = this._source;
-    }
-    result.parentIsArray = utils.type(parent) === 'array';
 
     return result;
   }
